@@ -30,7 +30,7 @@ uv run streamlit run app/streamlit_app.py              # 网页界面：浏览�
 
 `outputs/plan/` 里是 `plan.csv`（观测计划，含 Skyfield 复核的仰角和太阳角）、`plan.json`（按主办方提交格式 v3.0 写的提交文件，见下文"提交文件"）、`target_status.csv`（每颗目标的观测情况）和 `summary.json`（指标、用时、校验结果）。不带参数就是推荐档（快速价格协调 + 按秒精修 + 弹射链），应得到覆盖 9999 颗、综合约 0.9913，Skyfield 校验全部合法；各档的实测用时和分数见下文"时间-质量前沿"的表。弹射链按时间截停，电脑快慢不同，分数会有千分之一以内的差别；需要逐字节可复现时加 `--chain 0`（覆盖 9987 颗、得分 28237.8、综合 0.9690）。
 
-**随仓库提供的正式计划**（7 天，留 5 秒边界余量，9998 颗 / 36248.8 分）和 **6 天旧口径的最好计划**（长跑 + 弹射链 + 深度换位置，9999 颗 / 29924.8 分 / 综合 0.9977）各一条命令复核（各约 1.5 分钟）：
+**随仓库提供的正式计划**（7 天，留 5 秒边界余量，9998 颗 / 36268.6 分）和 **6 天旧口径的最好计划**（长跑 + 弹射链 + 深度换位置，9999 颗 / 29924.8 分 / 综合 0.9977）各一条命令复核（各约 1.5 分钟）：
 
 ```bash
 uv run python -m obsplan validate outputs/final_best/best_7d_edge5.csv
@@ -72,7 +72,7 @@ uv run python scripts/margin_repair.py --margin 3                         # 最�
 
 余量的代价很小：最好计划留 1 / 2 / 3 / 5 秒，只少 7 / 10 / 46 / 80 分（0.02%～0.27%），主办方的窗口每端短 B 秒以内时分数完全不变；没有余量时，每短 1 秒要丢两三千分。留 1 秒起会少 1 颗目标（66205，优先级 5，整个规划期只有一个 121 秒的窗口），留 5 秒再少 1 颗。修补好的计划在 `outputs/final_best/edge_margin/`（`best_edge{1,2,3,5}.json`，提交格式），都经 Skyfield 逐秒校验合法。`plan` 的默认余量仍是 0，以保证各档结果和文档一致。
 
-**正式提交文件（7 天，留 5 秒余量；2026-11-30 更新）**：`outputs/final_best/submission_7d_edge5.json`（计划明细 `best_7d_edge5.csv`）。生成步骤（单机共约 4 小时）：质量档加余量从头规划 `uv run python -m obsplan plan --mode quality --edge-margin 5 --chain 12`（35989.2）→ `scripts/polish.py --margin 5 --profile deep` 深度打磨（旧代码 40 分钟到 36074.2；修了重排节奏写死三次以后再打磨 45 分钟到 36131.0）→ 破坏-重建：拆掉中、低优先级的全部重复观测（每颗只留一次，覆盖不变）再重建、打磨，每轮都更好（36172.9、36184.2），最后 `scripts/polish.py --margin 5 --profile deep --ruin-below 8 --minutes 75` 自动做了 3 轮，到 36248.8。按规范复算 15249 条全部正常（没有软错误和硬错误，错误率系数 1.0），最终得分 36248.8，覆盖 9998 颗；主办方的窗口每端短 1～5 秒时分数不变，短 6 秒降到 32174.5（`results/submission_v3/submission_7d_edge5_score.json`；更多假设下的得分见 `submission_7d_edge5_lookup.json`，由 `scripts/official_lookup.py` 生成）；Skyfield 逐秒校验全部合法，每个任务离可见边界都至少 5 秒（规划期的起止不算边界），最后一个任务结束在 08-06 23:59:59。高优先级目标观测 4 / 3 / 2 次的分别有 877 / 1125 / 20 颗（11-27 的版本是 593 / 1406 / 23，得分 35912.3）。破坏-重建为什么有效、试过哪些没用的办法，见仓库根目录 `docs/项目复盘_2026-11-30.md`。
+**正式提交文件（7 天，留 5 秒余量；2026-11-30 更新）**：`outputs/final_best/submission_7d_edge5.json`（计划明细 `best_7d_edge5.csv`）。生成步骤（单机共约 5 小时）：质量档加余量从头规划 `uv run python -m obsplan plan --mode quality --edge-margin 5 --chain 12`（35989.2）→ `scripts/polish.py --margin 5 --profile deep` 深度打磨（旧代码 40 分钟到 36074.2；修了重排节奏写死三次以后再打磨 45 分钟到 36131.0）→ 破坏-重建：拆掉中、低优先级的全部重复观测（每颗只留一次，覆盖不变）再重建、打磨，每轮都更好（36172.9、36184.2），再用 `scripts/polish.py --margin 5 --profile deep --ruin-below 8` 自动做（75 分钟 3 轮到 36248.8，接着 60 分钟 3 轮到 36268.6）。按规范复算 15276 条全部正常（没有软错误和硬错误，错误率系数 1.0），最终得分 36268.6，覆盖 9998 颗；主办方的窗口每端短 1～5 秒时分数不变，短 6 秒降到 32164.0（`results/submission_v3/submission_7d_edge5_score.json`；更多假设下的得分见 `submission_7d_edge5_lookup.json`，由 `scripts/official_lookup.py` 生成）；Skyfield 逐秒校验全部合法，每个任务离可见边界都至少 5 秒（规划期的起止不算边界），最后一个任务结束在 08-06 23:59:59。高优先级目标观测 4 / 3 / 2 次的分别有 903 / 1100 / 19 颗（11-27 的版本是 593 / 1406 / 23，得分 35912.3）。破坏-重建为什么有效、试过哪些没用的办法，见仓库根目录 `docs/项目复盘_2026-11-30.md`。
 
 6 天旧口径的正式文件（2026-11-26 定）改名为 `outputs/final_best/submission_6d_edge5.json`：`best_edge5.json` 再把 5 条正好结束在 8 月 7 日 0 点的任务各裁掉 1 秒（`obsplan export … --fit-spec-range`，只缩短、不挪动），13168 条全部正常，最终得分 29844.5，覆盖 9997 颗，主办方窗口每端短 1～5 秒时不变（`results/submission_v3/submission_6d_edge5_score.json`）。它全部落在规范的时间范围内，但少了 7 月 31 日一整天。
 

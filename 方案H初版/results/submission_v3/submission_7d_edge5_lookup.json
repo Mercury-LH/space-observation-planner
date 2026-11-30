@@ -3,184 +3,184 @@
  "window_shorter_by_s": [
   {
    "shrink_s": 0.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 15249,
+   "normal": 15276,
    "soft": 0,
    "hard": 0,
-   "valid_score": 36248.763333333336,
+   "valid_score": 36268.556666666664,
    "factor": 1.0,
-   "final_score": 36248.763333333336
+   "final_score": 36268.556666666664
   },
   {
    "shrink_s": 1.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 15249,
+   "normal": 15276,
    "soft": 0,
    "hard": 0,
-   "valid_score": 36248.763333333336,
+   "valid_score": 36268.556666666664,
    "factor": 1.0,
-   "final_score": 36248.763333333336
+   "final_score": 36268.556666666664
   },
   {
    "shrink_s": 2.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 15249,
+   "normal": 15276,
    "soft": 0,
    "hard": 0,
-   "valid_score": 36248.763333333336,
+   "valid_score": 36268.556666666664,
    "factor": 1.0,
-   "final_score": 36248.763333333336
+   "final_score": 36268.556666666664
   },
   {
    "shrink_s": 3.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 15249,
+   "normal": 15276,
    "soft": 0,
    "hard": 0,
-   "valid_score": 36248.763333333336,
+   "valid_score": 36268.556666666664,
    "factor": 1.0,
-   "final_score": 36248.763333333336
+   "final_score": 36268.556666666664
   },
   {
    "shrink_s": 4.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 15249,
+   "normal": 15276,
    "soft": 0,
    "hard": 0,
-   "valid_score": 36248.763333333336,
+   "valid_score": 36268.556666666664,
    "factor": 1.0,
-   "final_score": 36248.763333333336
+   "final_score": 36268.556666666664
   },
   {
    "shrink_s": 5.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 15249,
+   "normal": 15276,
    "soft": 0,
    "hard": 0,
-   "valid_score": 36248.763333333336,
+   "valid_score": 36268.556666666664,
    "factor": 1.0,
-   "final_score": 36248.763333333336
+   "final_score": 36268.556666666664
   },
   {
    "shrink_s": 6.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 14541,
+   "normal": 14563,
    "soft": 2,
-   "hard": 706,
-   "valid_score": 34737.486666666664,
-   "factor": 0.9262192580241767,
-   "final_score": 32174.52912602473
+   "hard": 711,
+   "valid_score": 34745.956666666665,
+   "factor": 0.9256904637832204,
+   "final_score": 32164.000741358344
   },
   {
    "shrink_s": 7.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 13780,
-   "soft": 309,
-   "hard": 1160,
-   "valid_score": 33277.745,
-   "factor": 0.842550911039657,
-   "final_score": 28038.19436709539
+   "normal": 13804,
+   "soft": 303,
+   "hard": 1169,
+   "valid_score": 33287.15833333333,
+   "factor": 0.8421955403087479,
+   "final_score": 28034.296297884506
   },
   {
    "shrink_s": 8.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 13465,
-   "soft": 498,
-   "hard": 1286,
-   "valid_score": 32697.10166666667,
-   "factor": 0.8071559831369581,
-   "final_score": 26391.661241487407
+   "normal": 13489,
+   "soft": 489,
+   "hard": 1298,
+   "valid_score": 32704.63333333334,
+   "factor": 0.8067899232349443,
+   "final_score": 26385.768616427
   },
   {
    "shrink_s": 10.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 12598,
-   "soft": 570,
-   "hard": 2081,
-   "valid_score": 30839.21833333333,
-   "factor": 0.698132543839672,
-   "final_score": 21529.86194507705
+   "normal": 12628,
+   "soft": 569,
+   "hard": 2079,
+   "valid_score": 30869.026666666665,
+   "factor": 0.6986800182066455,
+   "final_score": 21567.57211348809
   },
   {
    "shrink_s": 15.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 11496,
-   "soft": 168,
-   "hard": 3585,
-   "valid_score": 27641.966666666667,
-   "factor": 0.5338467271146441,
-   "final_score": 14756.573436012088
+   "normal": 11523,
+   "soft": 166,
+   "hard": 3587,
+   "valid_score": 27676.448333333334,
+   "factor": 0.5343094676758904,
+   "final_score": 14787.788376142616
   },
   {
    "shrink_s": 20.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 10668,
-   "soft": 97,
-   "hard": 4484,
-   "valid_score": 25750.65,
-   "factor": 0.3881394416989449,
-   "final_score": 9994.842914384935
+   "normal": 10701,
+   "soft": 95,
+   "hard": 4480,
+   "valid_score": 25801.821666666663,
+   "factor": 0.3902439024390244,
+   "final_score": 10069.003577235771
   },
   {
    "shrink_s": 30.0,
-   "records": 15249,
+   "records": 15276,
    "covered": 9998,
-   "normal": 9269,
-   "soft": 73,
-   "hard": 5907,
-   "valid_score": 22672.31166666667,
-   "factor": 0.08618581907090461,
-   "final_score": 1954.0317512224933
+   "normal": 9281,
+   "soft": 83,
+   "hard": 5912,
+   "valid_score": 22689.833333333332,
+   "factor": 0.08501221001221004,
+   "final_score": 1928.912876475377
   }
  ],
  "norad_rejected": [
   {
    "case": "6 位编号不被认",
    "records_rejected": 155,
-   "records": 15249,
+   "records": 15276,
    "covered": 9890,
-   "normal": 15094,
+   "normal": 15121,
    "soft": 0,
    "hard": 155,
-   "valid_score": 35900.40666666666,
+   "valid_score": 35920.44,
    "factor": 0.9843276036400405,
-   "final_score": 35337.761263902925
+   "final_score": 35357.48062689586
   },
   {
    "case": "不足 5 位不被认",
-   "records_rejected": 1092,
-   "records": 15249,
+   "records_rejected": 1105,
+   "records": 15276,
    "covered": 9323,
-   "normal": 14157,
+   "normal": 14171,
    "soft": 0,
-   "hard": 1092,
-   "valid_score": 33489.25666666667,
-   "factor": 0.882870320712217,
-   "final_score": 29566.670773713755
+   "hard": 1105,
+   "valid_score": 33498.346666666665,
+   "factor": 0.881475919768315,
+   "final_score": 29527.985938717866
   },
   {
    "case": "两者都不被认",
-   "records_rejected": 1247,
-   "records": 15249,
+   "records_rejected": 1260,
+   "records": 15276,
    "covered": 9215,
-   "normal": 14002,
+   "normal": 14016,
    "soft": 0,
-   "hard": 1247,
-   "valid_score": 33140.9,
-   "factor": 0.8646771568095497,
-   "final_score": 28656.179186109606
+   "hard": 1260,
+   "valid_score": 33150.229999999996,
+   "factor": 0.8632664134563213,
+   "final_score": 28617.48015735214
   }
  ]
 }

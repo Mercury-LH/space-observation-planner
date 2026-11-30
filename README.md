@@ -12,7 +12,7 @@
 
 ### 正式提交文件（7 天，留 5 秒边界余量）
 
-`方案H初版/outputs/final_best/submission_7d_edge5.json`（主办方格式 v3.0，计划明细 `best_7d_edge5.csv`）：15,249 条观测，按规范复算**全部正常**（0 软错误、0 硬错误，错误率系数 1.0），最终得分 **36,248.8**，覆盖 **9,998** 颗；主办方的预报窗口每端比我们短 5 秒以内时分数不变（短 6 秒降到 32,174.5）；Skyfield 逐秒校验全部合法。由质量档加余量从头规划，再用 `scripts/polish.py` 深度打磨和破坏-重建得到（2026-11-30，比 11-27 的 35,912.3 高 336.5 分，见 [项目复盘](docs/项目复盘_2026-11-30.md)）。唯一一次官方评测出分后，用复盘第三节的对照表判断官方和我们差在哪。
+`方案H初版/outputs/final_best/submission_7d_edge5.json`（主办方格式 v3.0，计划明细 `best_7d_edge5.csv`）：15,276 条观测，按规范复算**全部正常**（0 软错误、0 硬错误，错误率系数 1.0），最终得分 **36,268.6**，覆盖 **9,998** 颗；主办方的预报窗口每端比我们短 5 秒以内时分数不变（短 6 秒降到 32,164.0）；Skyfield 逐秒校验全部合法。由质量档加余量从头规划，再用 `scripts/polish.py` 深度打磨和破坏-重建得到（2026-11-30，比 11-27 的 35,912.3 高 356.3 分，见 [项目复盘](docs/项目复盘_2026-11-30.md)）。唯一一次官方评测出分后，用复盘第三节的对照表判断官方和我们差在哪。
 
 ### 各档用时与分数（6 天旧口径实测：全量 10,000 目标 × 10 站 × 6 天，全部通过 Skyfield 逐秒校验 0 违规）
 
@@ -38,7 +38,7 @@
   ```bash
   uv sync --extra app
   uv run python -m obsplan plan --validate                                       # 推荐档（7 天，约 2 分钟）
-  uv run python -m obsplan score outputs/final_best/submission_7d_edge5.json --shrink 0,5   # 正式提交文件（7 天，留 5 秒余量，36248.8，0 错误）
+  uv run python -m obsplan score outputs/final_best/submission_7d_edge5.json --shrink 0,5   # 正式提交文件（7 天，留 5 秒余量，36268.6，0 错误）
   uv run python -m obsplan validate outputs/final_best/best_7d_edge5.csv         # Skyfield 逐秒复核正式计划
   uv run python -m obsplan plan --edge-margin 5 --mode fast --chain 9            # 从头生成同样设置的计划（约 10 分钟）
   uv run python -m obsplan export 某计划.csv -o 某计划.json                        # 任何计划导出成主办方格式 v3.0
