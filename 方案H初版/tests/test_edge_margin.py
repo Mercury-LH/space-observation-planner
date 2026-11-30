@@ -125,14 +125,29 @@ def test_windows_and_bounds_stop_at_spec_end(cfg, ds, pb):
     assert int(R.max()) == cfg.end_s and (L < R).all()
 
 
-def test_margin_repair_shrink_keeps_plan_end():
-    """scripts/margin_repair.py 的裁边：规划期起点 0 和最后一秒 end_s 都不收（窗口已截到 end_s，
-    结束在 08-06 23:59:59 的任务不能被当成贴着窗口边界）。"""
+def test_margin_repair_shrink_keeps_plan_end(cfg, monkeypatch):
+    """scripts/margin_repair.py 的裁边与 refine.probe_bounds 同一个规则（refine.edge_margin）：中间的边界收 B 秒；
+    贴着规划期起点 0、最后一秒 end_s 的一端是截断，卫星在规划期外还连续可见 B 秒以上就不收，
+    期外不到 B 秒就看不见的，按期外的真实边界收（否则这一端离真实边界其实不到 B 秒）。"""
     import importlib.util
+
+    from obsplan import refine
+    from obsplan.schedule import Schedule
     path = Path(__file__).resolve().parents[1] / "scripts" / "margin_repair.py"
     spec = importlib.util.spec_from_file_location("margin_repair", path)
     mr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mr)
-    end = 604799
-    L, R = mr.shrink(np.array([0, 100, 200]), np.array([300, 400, end]), 5, end)
-    assert L.tolist() == [0, 105, 205] and R.tolist() == [295, 395, end]
+    end = cfg.end_s
+    vis_out = {0: 10, 1: 2, 2: 10, 3: 3}                    # 目标 → 规划期外还连续可见几秒
+
+    def fake_ok(cfg_, ds_, target, station, sec):
+        out = np.where(sec < 0, -sec, sec - end)
+        return out <= np.array([vis_out[int(t)] for t in target])
+
+    monkeypatch.setattr(refine, "point_ok", fake_ok)
+    sch = Schedule(np.zeros(6, np.int64), np.array([0, 1, 2, 3, 2, 0]), np.zeros(6), np.full(6, 120.0))
+    L = np.array([0, 0, 100, 200, 200, -1])
+    R = np.array([300, 400, end, end, 500, -1])
+    L2, R2 = mr.shrink(cfg, None, sch, L, R, 5)
+    assert L2.tolist() == [0, 3, 105, 205, 205, -1]          # 目标 1 期外只可见 2 秒：起点收到 5 − 2 = 3
+    assert R2.tolist() == [295, 395, end, end - 2, 495, -1]  # 目标 3 期外只可见 3 秒：终点收到 end + 3 − 5

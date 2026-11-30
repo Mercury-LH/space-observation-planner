@@ -120,9 +120,8 @@ def main() -> int:
     if fit_applies(cfgB):                                    # 与 `obsplan plan` 相同：裁进规范的时间范围
         rep, spec_fit = fit_to_range(cfgB, rep)
     e_rep = evaluate(cfgB, ds, rep)
-    end = cfg0.end_s
     L2, R2 = raw_bounds(pb0, rep)                            # 按不留余量的真实边界核对余量
-    LB2, RB2 = shrink(L2, R2, B, end)
+    LB2, RB2 = shrink(cfg0, ds, rep, L2, R2, B)
     rs = np.rint(rep.start_s).astype(np.int64)
     re = rs + np.rint(rep.dur_s).astype(np.int64)
     short_of_margin = int(((L2 < 0) | (rs < LB2) | (re > RB2)).sum())

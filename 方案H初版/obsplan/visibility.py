@@ -383,9 +383,8 @@ def _edge_margin_windows(cfg: Config, ds: Dataset, refresh: bool = False) -> Win
         L, R = window_bounds(base_cfg, ds, base)
         np.savez_compressed(raw, L=L, R=R)
         print(f"[windows] 探查全部 {len(L)} 个窗口的按秒边界，用时 {time.time() - t0:.1f}s")
-    end = cfg.end_s                                               # 规划期起点 0 和终点（规范截止时刻）不是可见边界，不收
-    L2 = np.where(L > 0, L + B, L)
-    R2 = np.minimum(np.where(R < end, R - B, R), end)
+    from .refine import edge_margin                               # 规划期起点 0 和终点（规范截止时刻）处的规则见那里
+    L2, R2 = edge_margin(cfg, ds, base.station, base.target, L, R, B)
     k0 = np.maximum(-(-L2 // cell), base.k0).astype(base.k0.dtype)
     k1 = np.minimum(R2 // cell, base.k1).astype(base.k1.dtype)
     keep = k1 - k0 >= cfg.min_cells

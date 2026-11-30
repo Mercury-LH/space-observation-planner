@@ -100,11 +100,34 @@ def probe_bounds(cfg: Config, ds: Dataset, st: np.ndarray, tg: np.ndarray, k0: n
     ext_l = np.argmin(np.concatenate([ok[:, :nl], pad], axis=1), axis=1)    # 从边界向外连续可见的秒数
     ext_r = np.argmin(np.concatenate([ok[:, nl:], pad], axis=1), axis=1)
     L, R = (k0 * cell - ext_l).astype(np.int64), (k1 * cell + ext_r).astype(np.int64)
-    end = cfg.end_s                                   # 任务最晚结束的那一秒（默认规划期是规范截止 08-06 23:59:59）
-    if B > 0:
-        L = np.where(L > 0, L + B, L)
-        R = np.where(R < end, R - B, R)
-    return L, np.minimum(R, end)
+    return edge_margin(cfg, ds, st, tg, L, R, B)
+
+
+def edge_margin(cfg: Config, ds: Dataset, st: np.ndarray, tg: np.ndarray, L: np.ndarray, R: np.ndarray, B: int):
+    """不留余量的按秒可见区间 [L, R]（L 是第一秒、R 是最后一秒可见）两端各往里收 B 秒，再截到规划期的最后一秒。
+    贴着规划期起点 0 或终点 end（Config.end_s，规范截止 08-06 23:59:59）的一端是被规划期截断的，不是可见边界，
+    原本不收；但卫星如果在规划期外不到 B 秒就看不见了，这一端离真实边界其实不到 B 秒——这里逐秒查规划期外的
+    B 秒，不连续可见的照样按期外的真实边界收（L、R 为 −1 的是对不上窗口的任务，原样返回）。"""
+    end = cfg.end_s
+    L, R = np.asarray(L, np.int64), np.asarray(R, np.int64)
+    if B <= 0:
+        return L.copy(), np.minimum(R, end)
+    head, tail = np.nonzero(L == 0)[0], np.nonzero(R >= end)[0]
+    L2 = np.where(L > 0, L + B, L)
+    R2 = np.where((R >= 0) & (R < end), R - B, R)
+    d = np.arange(1, B + 1)
+    st, tg = np.asarray(st, np.int64), np.asarray(tg, np.int64)
+    for idx, secs in ((head, -d), (tail, end + d)):
+        if not len(idx):
+            continue
+        ok = point_ok(cfg, ds, np.repeat(tg[idx], B), np.repeat(st[idx], B),
+                      np.tile(secs, len(idx)).astype(np.float64)).reshape(len(idx), B)
+        m = np.argmin(np.concatenate([ok, np.zeros((len(idx), 1), bool)], axis=1), axis=1)  # 期外连续可见几秒（数到 B）
+        if secs[0] < 0:
+            L2[idx] = np.where(m >= B, 0, B - m)
+        else:
+            R2[idx] = np.where(m >= B, end, end + m - B)
+    return L2, np.minimum(R2, end)
 
 
 def true_bounds(pb: Problem, sch: Schedule) -> tuple[np.ndarray, np.ndarray]:

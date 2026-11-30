@@ -10,7 +10,7 @@
    固定的"墙"隔开，这样一条链可以在同一站同一夜的不同段里各动一次。把全部任务压到 120 秒，前向算每个任务
    最早结束、后向算最晚开始，于是"在第 k 个空当里再塞一个窗口为 [a, b] 的任务行不行""拿掉第 j 个任务后
    行不行"都是 O(1) 级的判断。
-2. 对一颗还没观测满 3 次的高优先级目标 R 做广度优先搜索：R 的某个窗口能直接塞进去 → 成功；
+2. 对一颗还没观测满（6 天 3 次、7 天 4 次）的高优先级目标 R 做广度优先搜索：R 的某个窗口能直接塞进去 → 成功；
    否则 R 顶掉那里的任务 X，X 去它自己的其他窗口（可以换站、换夜晚）找位置，还不行就再顶掉 Y……
    被顶掉的如果是优先级更低的重复观测，可以直接删掉。一条链上每条时间线（段）只动一次。
 3. 找到链后，对链上涉及的时间线解一次线性规划（顺序固定，重新分配起止时间；同目标 48 小时间隔：
@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import bisect
+import itertools
 import os
 import time
 from collections import defaultdict
@@ -476,50 +477,118 @@ def _slots(x, skip, cl, cr, tk_s, tk_e, tg_tasks, gap, dmin, out_a, out_b):
     return n
 
 
-@njit(cache=True)
-def _three_ok(lo, hi, dur, gap):
-    """三次观测（各自的可用区间 [lo, hi] 与时长）能不能排成两两间隔 gap。"""
-    perms = ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0))
-    for pm in perms:
-        t = -BIG
-        ok = True
-        for i in pm:
-            s = max(lo[i], t)
-            e = s + dur[i]
-            if e > hi[i]:
-                ok = False
+@njit(cache=True, nogil=True)
+def _greedy_times(x, A, B, c_ptr, c_l, c_r, gap, dmin, nmax, out, fwd):
+    """目标 x 在 [A, B] 里最多还能放几次观测（各 dmin 秒、两两隔 gap、每次落在 x 的某个候选窗口里），最多数到 nmax。
+    fwd 为真：从左往右每次取结束最早的，out 依次记结束时刻；为假：从右往左每次取开始最晚的，out 依次记开始时刻。
+    等长任务的"最早结束"贪心是精确的，而且对截断同样精确：[A, B'] 里最多放几次 = out 里结束 ≤ B' 的个数
+    （从右往左时，[A', B] 里 = out 里开始 ≥ A' 的个数）。窗口都短于 gap，所以一个窗口不会被用两次。"""
+    n = 0
+    if fwd:
+        t = A
+        while n < nmax:
+            best = BIG
+            for ci in range(c_ptr[x], c_ptr[x + 1]):
+                s = c_l[ci] if c_l[ci] > t else t
+                e = s + dmin
+                if e <= c_r[ci] and e <= B and e < best:
+                    best = e
+            if best == BIG:
                 break
-            t = e + gap
-        if ok:
-            return True
-    return False
+            out[n] = best
+            n += 1
+            t = best + gap
+    else:
+        t = B
+        while n < nmax:
+            best = -BIG
+            for ci in range(c_ptr[x], c_ptr[x + 1]):
+                e = c_r[ci] if c_r[ci] < t else t
+                s = e - dmin
+                if s >= c_l[ci] and s >= A and s > best:
+                    best = s
+            if best == -BIG:
+                break
+            out[n] = best
+            n += 1
+            t = best - gap
+    return n
 
 
 @njit(cache=True, nogil=True)
-def _pattern_mask(x, ks, ke, w_skip, c_ptr, c_w, c_l, c_r, gap, dmin, mask):
-    """目标 x 保留一次观测 K（固定在 [ks, ke]）、把另一次挪走：挪到哪些候选之后还存在放第三次的窗口。
-    结果写进 mask（只动 x 的候选那一段），返回可行候选个数。w_skip：被挪走的那次原来所在的窗口。"""
-    lo = np.empty(3, np.int64)
-    hi = np.empty(3, np.int64)
-    dur = np.empty(3, np.int64)
-    lo[0], hi[0], dur[0] = ks, ke, ke - ks
-    dur[1] = dmin
-    dur[2] = dmin
-    n = 0
-    for ci in range(c_ptr[x], c_ptr[x + 1]):
+def _reach_mask(x, fs, fe, skip, c_ptr, c_w, c_l, c_r, gap, dmin, cap, mask):
+    """留节奏 / 重排节奏用：目标 x 的已有观测固定在 [fs[j], fe[j]]（按时间排好），再在候选 ci 里放一次之后，
+    最多一共能排到几次观测（只看时间和 48 小时间隔，不看那里有没有空位；不超过 cap）。
+    记 M = 所有候选里能排到的最多次数，mask 里把能排到 M 的候选记 1（只动 x 的候选那一段），返回 (M, 这样的候选个数)。
+    skip 里的窗口不能当这一次的位置（被挪走的观测原来的窗口）。
+    做法：已有观测把时间轴切成几段（与它们隔开 gap）；ci 落在某一段的 p 处时，这一段被分成左右两半，
+    每半能放几次用 _greedy_times 的截断性质 O(1) 数出来；左半随 p 增加、右半随 p 减少，最大值只可能在
+    ci 最早的位置或"左半刚好多放一次"的位置取到。与逐一枚举排列（6 天时的写法）结果一致，见 tests/test_chain.py。"""
+    nf = len(fs)
+    ns = nf + 1
+    sA = np.empty(ns, np.int64)
+    sB = np.empty(ns, np.int64)
+    prev = -BIG
+    for j in range(nf):
+        sA[j] = prev
+        sB[j] = fs[j] - gap
+        prev = fe[j] + gap
+    sA[nf] = prev
+    sB[nf] = BIG
+    fw = np.empty((ns, cap + 1), np.int64)
+    bw = np.empty((ns, cap + 1), np.int64)
+    nfw = np.zeros(ns, np.int64)
+    nbw = np.zeros(ns, np.int64)
+    tot = 0
+    for j in range(ns):
+        if sB[j] - sA[j] >= dmin:
+            nfw[j] = _greedy_times(x, sA[j], sB[j], c_ptr, c_l, c_r, gap, dmin, cap + 1, fw[j], True)
+            nbw[j] = _greedy_times(x, sA[j], sB[j], c_ptr, c_l, c_r, gap, dmin, cap + 1, bw[j], False)
+        tot += nfw[j]
+    c0 = c_ptr[x]
+    reach = np.full(c_ptr[x + 1] - c0, -1, np.int64)
+    M = -1
+    for ci in range(c0, c_ptr[x + 1]):
         mask[ci] = 0
-        if c_w[ci] == w_skip:
+        sk = False
+        for w in skip:
+            if c_w[ci] == w:
+                sk = True
+        if sk:
             continue
-        lo[1], hi[1] = c_l[ci], c_r[ci]
-        for cj in range(c_ptr[x], c_ptr[x + 1]):
-            if c_w[cj] == c_w[ci]:
+        best = -1
+        for j in range(ns):
+            lo = c_l[ci] if c_l[ci] > sA[j] else sA[j]
+            hi = (c_r[ci] if c_r[ci] < sB[j] else sB[j]) - dmin      # ci 在这一段里可用的开始时刻 [lo, hi]
+            if hi < lo:
                 continue
-            lo[2], hi[2] = c_l[cj], c_r[cj]
-            if _three_ok(lo, hi, dur, gap):
-                mask[ci] = 1
-                n += 1
-                break
-    return n
+            v = -1
+            for i in range(-1, nfw[j]):
+                p = lo if i < 0 else fw[j, i] + gap
+                if i >= 0 and (p <= lo or p > hi):
+                    continue
+                nl = 0
+                while nl < nfw[j] and fw[j, nl] <= p - gap:
+                    nl += 1
+                nr = 0
+                while nr < nbw[j] and bw[j, nr] >= p + dmin + gap:
+                    nr += 1
+                if nl + nr > v:
+                    v = nl + nr
+            v += nf + tot - nfw[j] + 1
+            if v > best:
+                best = v
+        reach[ci - c0] = best
+        if best > M:
+            M = best
+    if M > cap:
+        M = cap
+    n = 0
+    for ci in range(c0, c_ptr[x + 1]):
+        if reach[ci - c0] >= 0 and reach[ci - c0] >= M:
+            mask[ci] = 1
+            n += 1
+    return M, n
 
 
 @njit(cache=True)
@@ -752,6 +821,7 @@ class Timeline:
         self.hi2 = np.zeros((self.n_units, self.maxlen), np.int64)
         self.all_ok = np.ones(len(self.c_w), np.uint8)
         self.root_mask = np.zeros(len(self.c_w), np.uint8)
+        self._no_skip = np.empty(0, np.int64)
         self.unit_ok = np.ones(self.n_units, bool)
         for u in range(self.n_units):
             self.refresh(u)
@@ -776,6 +846,11 @@ class Timeline:
                       self.wL, self.wR, self.gap, self.dmin, self.sw, self.wall_lo[u], self.wall_hi[u],
                       self.A2[u], self.B2[u], self.lo2[u], self.hi2[u])
         self.unit_ok[u] = bool(ok)
+
+    def _obs_times(self, x: int, without=()) -> tuple[np.ndarray, np.ndarray]:
+        """目标 x 现有观测（去掉 without 里的任务）的起止时刻，按时间排好。"""
+        obs = sorted((int(q) for q in self.tg_tasks[x] if q >= 0 and int(q) not in without), key=lambda q: self.tk_s[q])
+        return (np.array([self.tk_s[q] for q in obs], np.int64), np.array([self.tk_e[q] for q in obs], np.int64))
 
     def score_points(self) -> float:
         a = np.nonzero(self.alive[:self.n])[0]
@@ -1042,15 +1117,17 @@ class Timeline:
 
     def _propose_pattern(self, x: int, tid: int, scr: _Scratch, max_depth: int, min_gain: float, shift: int,
                          retries: int, drop: bool, stats, strict: bool = False) -> dict | None:
-        """留节奏：目标 x 只有一次观测、最多能排三次时，第二次只放在"放完之后第三次还有窗口可用"的候选里
-        （6 天里排三次要两两隔 48 小时，第二次随手一放，第三次常常就无处可放了）。这样的候选都放不进去时，
-        strict 为假就再不加限制地找一次——先拿到第二次观测的分；为真就放弃（留给后面更深的搜索）。
+        """留节奏：目标 x 已有 c 次观测、按窗口最多能排 c+2 次以上时，下一次只放在"放完之后能排到的次数最多"的候选里
+        （排满要两两隔 48 小时：6 天排三次、7 天排四次，中间那几次随手一放，最后一次常常就无处可放了）。
+        这样的候选都放不进去时，strict 为假就再不加限制地找一次——先拿到这一次观测的分；为真就放弃（留给后面更深的搜索）。
         其他情况与 _propose 相同。"""
-        if self.tg_cnt[x] == 1 and self.pb.max_obs[x] >= 3:
-            K = int(self.tg_tasks[x, 0])
-            nm = _pattern_mask(x, int(self.tk_s[K]), int(self.tk_e[K]), -1, self.c_ptr, self.c_w, self.c_l, self.c_r,
-                               self.gap, self.dmin, self.root_mask)       # 只写 x 自己那一段，线程之间不冲突
-            if nm > 0:
+        c = int(self.tg_cnt[x])
+        goal = min(self.k_max, int(self.pb.max_obs[x]))
+        if c >= 1 and c + 2 <= goal:
+            fs, fe = self._obs_times(x)
+            M, nm = _reach_mask(x, fs, fe, self._no_skip, self.c_ptr, self.c_w, self.c_l, self.c_r,
+                                self.gap, self.dmin, goal, self.root_mask)  # 只写 x 自己那一段，线程之间不冲突
+            if M >= c + 2 and nm > 0:
                 prop = self._propose(x, tid, scr, max_depth, min_gain, shift, retries, drop, self.root_mask, stats)
                 if prop is not None:
                     stats["留节奏"] += 1
@@ -1289,47 +1366,75 @@ class Timeline:
         self.stats = defaultdict(int, stats)
 
     def repattern(self, x: int, max_depth: int = 3, needy_in_unit: dict | None = None, fill: int = 12,
-                  min_total: float = 1e-6, **kw) -> float:
-        """重排节奏：目标 x 已有两次观测、按现在的时间放不下第三次时，把其中一次挪到别的窗口再补第三次。
-        三步（删一次 → 在"挪过去后还放得下第三次"的窗口里重新放 → 补第三次）作为一个整体，总分变高才保留；
+                  min_total: float = 1e-6, max_moves: int | None = None, **kw) -> float:
+        """重排节奏：目标 x 已有 c ≥ 2 次观测、按现在的时间放不下第 c+1 次（但它的窗口排得下）时，
+        把其中几次挪到别的窗口再补一次。先只挪一次（保留其余，按时间先保留早的），不行再挪两次……最多 max_moves 次
+        （默认 c 次，即全部重放；7 天排四次要首尾跨 144 小时，三次观测常常要整体平移才排得下第四次）。
+        一个整体动作 = 删掉要挪的 → 逐次在"放完后还能排到 c+1 次"的窗口里重新放 → 补第 c+1 次，总分变高才保留；
         挪走后腾出的位置如果只换来低价值的延长，再试着让附近其他缺观测的高优先级目标用上（fill 个以内）。"""
-        if self.tg_cnt[x] != 2:
+        c = int(self.tg_cnt[x])
+        goal = min(self.k_max, int(self.pb.max_obs[x]))
+        if c < 2 or c >= goal:
             return 0.0
         obs = sorted((int(q) for q in self.tg_tasks[x] if q >= 0), key=lambda q: self.tk_s[q])
-        for O, K in ((obs[1], obs[0]), (obs[0], obs[1])):
-            if self.tk_w[O] < 0:
-                continue
-            nm = _pattern_mask(x, int(self.tk_s[K]), int(self.tk_e[K]), int(self.tk_w[O]), self.c_ptr, self.c_w,
-                               self.c_l, self.c_r, self.gap, self.dmin, self.root_mask)
-            if nm == 0:
-                continue
-            snap = self.snapshot()
-            u_old = int(self.tk_unit[O])
-            total = self.try_drop(O, force=True)
-            ok = total is not None
-            if ok:
-                g = self.try_add(x, max_depth=max_depth, root_mask=self.root_mask, **kw)
-                ok = g > 0
-                total = total + g if ok else 0.0
-            if ok:
-                g = self.try_add(x, max_depth=max_depth, **kw)
-                ok = g > 0
-                total += g
-            if ok and total < min_total and needy_in_unit is not None:
-                tried = 0
-                for x2 in needy_in_unit.get(u_old, ()):
-                    if x2 == x or self.tg_cnt[x2] >= self.k_max:
-                        continue
-                    total += self.try_add(int(x2), max_depth=min(max_depth, 2), **kw)
-                    tried += 1
-                    if total >= min_total or tried >= fill:
+        lo_c, hi_c = self.c_ptr[x], self.c_ptr[x + 1]
+        for m in range(1, (c if max_moves is None else min(c, max_moves)) + 1):
+            for keep in itertools.combinations(range(c), c - m):
+                moved = [obs[i] for i in range(c) if i not in keep]
+                if any(self.tk_w[O] < 0 for O in moved):
+                    continue
+                skip = np.array([self.tk_w[O] for O in moved], np.int64)
+                fs, fe = self._obs_times(x, without=moved)
+                M, nm = _reach_mask(x, fs, fe, skip, self.c_ptr, self.c_w, self.c_l, self.c_r, self.gap, self.dmin,
+                                    goal, self.root_mask)
+                if M < c + 1 or nm == 0:                     # 只看时间就排不到 c+1 次：不用试
+                    continue
+                snap = self.snapshot()
+                u_old = [int(self.tk_unit[O]) for O in moved]
+                total, ok = 0.0, True
+                for O in moved:
+                    d = self.try_drop(O, force=True, last=True)
+                    if d is None:
+                        ok = False
                         break
-            self.root_mask[self.c_ptr[x]:self.c_ptr[x + 1]] = 0
-            if ok and total >= min_total:
-                self.stats["重排节奏成功"] += 1
-                return float(total)
-            self.restore(snap)
-            self.stats["重排节奏回退"] += 1
+                    total += d
+                first = True
+                while ok and self.tg_cnt[x] < c:             # 逐次重放，每次都只放在还排得到 c+1 次的窗口里
+                    if not first:
+                        fs, fe = self._obs_times(x)
+                        M, nm = _reach_mask(x, fs, fe, self._no_skip, self.c_ptr, self.c_w, self.c_l, self.c_r,
+                                            self.gap, self.dmin, goal, self.root_mask)
+                        if M < c + 1 or nm == 0:
+                            ok = False
+                            break
+                    first = False
+                    g = self.try_add(x, max_depth=max_depth, root_mask=self.root_mask, **kw)
+                    ok = g > 0
+                    total += g
+                if ok:
+                    g = self.try_add(x, max_depth=max_depth, **kw)
+                    ok = g > 0
+                    total += g
+                if ok and total < min_total and needy_in_unit is not None:
+                    tried = 0
+                    for u in u_old:
+                        for x2 in needy_in_unit.get(u, ()):
+                            if x2 == x or self.tg_cnt[x2] >= self.k_max:
+                                continue
+                            total += self.try_add(int(x2), max_depth=min(max_depth, 2), **kw)
+                            tried += 1
+                            if total >= min_total or tried >= fill:
+                                break
+                        if total >= min_total or tried >= fill:
+                            break
+                self.root_mask[lo_c:hi_c] = 0
+                if ok and total >= min_total:
+                    self.stats["重排节奏成功"] += 1
+                    if m > 1:
+                        self.stats[f"重排节奏成功·挪{m}次"] += 1
+                    return float(total)
+                self.restore(snap)
+                self.stats["重排节奏回退"] += 1
         return 0.0
 
     def _can_absorb(self, y: int, min_absorb: float) -> bool:
@@ -1681,7 +1786,7 @@ def cover_pass(tl: Timeline, max_depth: int = 4, shift: int = 4, retries: int = 
 
 def repattern_pass(tl: Timeline, targets, max_depth: int = 3, verbose: bool = True, log_every: int = 100,
                    deadline: float | None = None, **kw) -> dict:
-    """对已有两次观测、还缺一次的目标逐个试"重排节奏"。"""
+    """对已有两次以上观测、还没排满的目标逐个试"重排节奏"。"""
     t0 = time.time()
     needy = defaultdict(list)
     for x in targets:
@@ -1702,7 +1807,7 @@ def repattern_pass(tl: Timeline, targets, max_depth: int = 3, verbose: bool = Tr
 
 def repattern_pass_parallel(tl: Timeline, targets, threads: int = 8, max_depth: int = 3, verbose: bool = True,
                             deadline: float | None = None, **kw) -> dict:
-    """多线程版 repattern_pass。重排节奏是"删一次 → 换位置重放 → 补第三次"的复合动作，要改状态，不能像弹射链那样只读地找；
+    """多线程版 repattern_pass。重排节奏是"删几次 → 换位置重放 → 补一次"的复合动作，要改状态，不能像弹射链那样只读地找；
     所以每个线程拿一份计划副本，各自在副本上试一颗目标（绝大多数会失败并回退，时间都花在失败的搜链上，这部分不占全局锁）。
     一批试完后按顺序处理成功的：这一批里第一个成功的，正本还没变，直接把副本的状态抄过来；后面成功的在正本的最新状态上重做一遍。
     批次固定为 8、处理顺序固定，结果与线程调度和核数无关。"""
@@ -1716,12 +1821,13 @@ def repattern_pass_parallel(tl: Timeline, targets, threads: int = 8, max_depth: 
             needy[int(u)].append(int(x))
     clones = [tl.clone() for _ in range(batch)]
     dirty = [False] * batch
+    lim = np.minimum(tl.k_max, tl.pb.max_obs)
     total, ok, copied, redone = 0.0, 0, 0, 0
     with ThreadPoolExecutor(threads) as ex:
         for i in range(0, len(targets), batch):
             if deadline is not None and time.time() > deadline:
                 break
-            cur = [x for x in targets[i:i + batch] if tl.tg_cnt[x] == 2]
+            cur = [x for x in targets[i:i + batch] if 2 <= tl.tg_cnt[x] < lim[x]]
             for j in range(len(cur)):
                 if dirty[j]:
                     clones[j].sync_from(tl)
@@ -1731,6 +1837,7 @@ def repattern_pass_parallel(tl: Timeline, targets, threads: int = 8, max_depth: 
             changed = False
             for j, (x, g) in enumerate(zip(cur, gains)):
                 tl.stats["重排节奏回退"] += clones[j].stats.pop("重排节奏回退", 0)
+                moves = {k_: v_ for k_, v_ in clones[j].stats.items() if k_.startswith("重排节奏成功·")}
                 clones[j].stats.clear()
                 if g <= 0:
                     continue
@@ -1738,6 +1845,8 @@ def repattern_pass_parallel(tl: Timeline, targets, threads: int = 8, max_depth: 
                 if not changed:                              # 正本还是这一批开始时的状态：直接采用副本的结果
                     tl.sync_from(clones[j])
                     tl.stats["重排节奏成功"] += 1
+                    for k_, v_ in moves.items():
+                        tl.stats[k_] += v_
                     copied += 1
                 else:                                        # 正本已经变了：在最新状态上重做
                     g = tl.repattern(x, max_depth=max_depth, needy_in_unit=needy, **kw)
@@ -1766,7 +1875,7 @@ def improve(pb: Problem, sch: Schedule, minutes: float = 5.0, depth: int = 4, ro
     minutes：总时长上限（0 = 不限）。bounds：全部窗口的按秒真实区间 (L, R)，不给时读缓存或现算（第一次约十几秒）。
     passes：每种切法里"弹射链 → 重排节奏"最多做几遍（实测同一种切法做第 2 遍以后收获很少，换切法更划算，所以默认 1）。
     cycles：切法最多轮换几轮（默认：限时的时候不限轮数，不限时的时候最多 6 轮）。
-    cover：先给没覆盖到的目标找链；pattern：放第二次观测时给第三次留位置。
+    cover：先给没覆盖到的目标找链；pattern：放中间几次观测时给最后一次留位置（6 天排三次、7 天排四次）。
     staged：弹射链先浅后深——先只找深度 1 以内的链，再深度 2，最后才用到 depth。浅的链又快又不折腾别的任务，
     实测深度 1、2 两层几秒钟就拿到一遍里八成多的分。
     fill：每种切法的最后，给优先级低于 min_priority 的目标补重复观测（只往空当里直接塞），再删一遍不划算的重复观测。
@@ -1914,7 +2023,8 @@ def improve(pb: Problem, sch: Schedule, minutes: float = 5.0, depth: int = 4, ro
                 def repattern_stage(only_stuck):
                     if not repattern or late():
                         return
-                    two = np.nonzero((pb.P >= min_priority) & (tl.tg_cnt == 2) & (pb.max_obs >= 3))[0]
+                    two = np.nonzero((pb.P >= min_priority) & (tl.tg_cnt >= 2)
+                                     & (tl.tg_cnt < np.minimum(tl.k_max, pb.max_obs)))[0]
                     two = two[rng.permutation(len(two))]
                     opened = _open_mask(two, tl.c_ptr, tl.c_l, tl.c_r, tl.tk_s, tl.tk_e, tl.tg_tasks, tl.gap, tl.dmin)
                     groups = [("repattern_stuck", two[~opened])] + ([] if only_stuck else [("repattern_open", two[opened])])
