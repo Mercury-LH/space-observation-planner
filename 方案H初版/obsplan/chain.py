@@ -1366,12 +1366,14 @@ class Timeline:
         self.stats = defaultdict(int, stats)
 
     def repattern(self, x: int, max_depth: int = 3, needy_in_unit: dict | None = None, fill: int = 12,
-                  min_total: float = 1e-6, max_moves: int | None = None, **kw) -> float:
+                  min_total: float = 1e-6, max_moves: int | None = None, step_slack: float = 0.0, **kw) -> float:
         """重排节奏：目标 x 已有 c ≥ 2 次观测、按现在的时间放不下第 c+1 次（但它的窗口排得下）时，
         把其中几次挪到别的窗口再补一次。先只挪一次（保留其余，按时间先保留早的），不行再挪两次……最多 max_moves 次
         （默认 c 次，即全部重放；7 天排四次要首尾跨 144 小时，三次观测常常要整体平移才排得下第四次）。
         一个整体动作 = 删掉要挪的 → 逐次在"放完后还能排到 c+1 次"的窗口里重新放 → 补第 c+1 次，总分变高才保留；
-        挪走后腾出的位置如果只换来低价值的延长，再试着让附近其他缺观测的高优先级目标用上（fill 个以内）。"""
+        挪走后腾出的位置如果只换来低价值的延长，再试着让附近其他缺观测的高优先级目标用上（fill 个以内）。
+        step_slack > 0：中间的重放每步允许先亏（每还差一次观测最多亏 step_slack 分），最后一次补观测要把总账补正——
+        "挪到拥挤的第 1 天先小亏、补上第 4 次大赚"的路径才找得到；0 = 每步都要赚（原来的做法）。"""
         c = int(self.tg_cnt[x])
         goal = min(self.k_max, int(self.pb.max_obs[x]))
         if c < 2 or c >= goal:
@@ -1408,12 +1410,17 @@ class Timeline:
                             ok = False
                             break
                     first = False
-                    g = self.try_add(x, max_depth=max_depth, root_mask=self.root_mask, **kw)
-                    ok = g > 0
+                    n0 = int(self.tg_cnt[x])
+                    slack = step_slack * (c + 1 - n0)                # 中间这一步可以先亏，最后一次补回来
+                    g = self.try_add(x, max_depth=max_depth, root_mask=self.root_mask,
+                                     min_gain=1e-6 - slack if slack > 0 else 1e-6, **kw)
+                    ok = self.tg_cnt[x] > n0
                     total += g
                 if ok:
-                    g = self.try_add(x, max_depth=max_depth, **kw)
-                    ok = g > 0
+                    n0 = int(self.tg_cnt[x])
+                    need = min_total - total if step_slack > 0 else 1e-6
+                    g = self.try_add(x, max_depth=max_depth, min_gain=max(need, 1e-6 - step_slack), **kw)
+                    ok = self.tg_cnt[x] > n0
                     total += g
                 if ok and total < min_total and needy_in_unit is not None:
                     tried = 0
@@ -1863,7 +1870,8 @@ def repattern_pass_parallel(tl: Timeline, targets, threads: int = 8, max_depth: 
 
 def improve(pb: Problem, sch: Schedule, minutes: float = 5.0, depth: int = 4, rounds: str = "0:0",
             passes: int = 1, shift: int = 4, retries: int = 6, drop: bool = True, repattern: bool = True,
-            repattern_depth: int = 3, min_priority: float = 5.0, seed: int = 0, extra_windows: dict | None = None,
+            repattern_depth: int = 3, repattern_slack: float = 0.0, min_priority: float = 5.0, seed: int = 0,
+            extra_windows: dict | None = None,
             bounds=None, workers: int = 4, verbose: bool = False, on_best=None,
             threads: int | None = None, cover: bool = True, pattern: bool = True,
             cycles: int | None = None, staged: bool = True, fill: bool = True,
@@ -1876,6 +1884,7 @@ def improve(pb: Problem, sch: Schedule, minutes: float = 5.0, depth: int = 4, ro
     passes：每种切法里"弹射链 → 重排节奏"最多做几遍（实测同一种切法做第 2 遍以后收获很少，换切法更划算，所以默认 1）。
     cycles：切法最多轮换几轮（默认：限时的时候不限轮数，不限时的时候最多 6 轮）。
     cover：先给没覆盖到的目标找链；pattern：放中间几次观测时给最后一次留位置（6 天排三次、7 天排四次）。
+    repattern_slack：重排节奏的中间重放每步允许先亏多少分（见 Timeline.repattern 的 step_slack；0 = 每步都要赚）。
     staged：弹射链先浅后深——先只找深度 1 以内的链，再深度 2，最后才用到 depth。浅的链又快又不折腾别的任务，
     实测深度 1、2 两层几秒钟就拿到一遍里八成多的分。
     fill：每种切法的最后，给优先级低于 min_priority 的目标补重复观测（只往空当里直接塞），再删一遍不划算的重复观测。
@@ -2034,11 +2043,12 @@ def improve(pb: Problem, sch: Schedule, minutes: float = 5.0, depth: int = 4, ro
                         if threads > 1:
                             rp = repattern_pass_parallel(tl, grp, threads=threads, max_depth=repattern_depth,
                                                          verbose=verbose, deadline=chain_deadline, shift=shift,
-                                                         retries=retries, drop=drop, pattern=1 if pattern else 0)
+                                                         retries=retries, drop=drop, pattern=1 if pattern else 0,
+                                                         step_slack=repattern_slack)
                         else:
                             rp = repattern_pass(tl, grp, max_depth=repattern_depth, verbose=verbose,
                                                 deadline=chain_deadline, shift=shift, retries=retries, drop=drop,
-                                                pattern=1 if pattern else 0)
+                                                pattern=1 if pattern else 0, step_slack=repattern_slack)
                         tick("重排节奏")
                         note(rp, spec, name, k, tl)
                         added[0] += rp["repatterned"]

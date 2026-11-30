@@ -8,7 +8,10 @@
 设置组（--profile）：
   default：默认设置，只换随机种子（候选目标的尝试顺序不同，会落到不同的局部最优）；
   wide：中、低优先级目标也用弹射链加重复观测（默认只给高优先级找链，其余只往空当里直接塞）；
-  deep：更深的链、更多重试、更大的插入范围、四种时间线切法轮换。
+  deep：更深的链、更多重试、更大的插入范围、四种时间线切法轮换；重排节奏的中间几步允许先亏 3 分（最后要补回来）。
+--ruin-below G（破坏-重建）：某一步涨不到 G 分，就把当前最好计划里中、低优先级目标的重复观测全部拆掉
+（每颗只留最早一次，覆盖不变），从拆完的计划接着做。对偶上界的最优解几乎不排中优先级重复、把时间留给高优先级
+的第 4 次观测；一点点换位置很难从现有结构走过去，整体拆掉再重建可以。只接受比最好计划更好的结果。
 每次变好都把当前最好存成 <out>/best.csv（可以随时停，停了用它接着跑）。最后与 scripts/margin_repair.py 相同：
 裁进规范的时间范围，按不留余量的真实边界核对每个任务离边界至少 B 秒，Skyfield 逐秒校验，
 写 <out>/plan_edge{B}.csv、plan_edge{B}.json（提交格式）和 polish_edge{B}.json（每一步的记录）。
@@ -35,7 +38,7 @@ from obsplan.chain import improve  # noqa: E402
 from obsplan.config import Config  # noqa: E402
 from obsplan.data import load  # noqa: E402
 from obsplan.problem import Problem  # noqa: E402
-from obsplan.schedule import evaluate, export_csv  # noqa: E402
+from obsplan.schedule import Schedule, evaluate, export_csv  # noqa: E402
 from obsplan.submission import fit_applies, fit_to_range, write_json  # noqa: E402
 from obsplan.validator import validate  # noqa: E402
 from obsplan.visibility import get_windows  # noqa: E402
@@ -43,11 +46,21 @@ from obsplan.visibility import get_windows  # noqa: E402
 PROFILES = {
     "default": [{}],
     "wide": [{"min_priority": 3.0}, {"min_priority": 2.0}, {}],
-    "deep": [{"depth": 6, "retries": 10, "shift": 6, "repattern_depth": 4},
+    "deep": [{"depth": 6, "retries": 10, "shift": 6, "repattern_depth": 4, "repattern_slack": 3.0},
              {"depth": 8, "rounds": "0:0,40:0,40:20,0:0", "retries": 8},
              {"depth": 6, "min_priority": 3.0, "shift": 6}],
 }
 KEYS = ("covered", "score", "combined", "tasks")
+
+
+def drop_repeats(ds, sch: Schedule) -> tuple[Schedule, int]:
+    """拆掉最高优先级以外目标的重复观测（每颗只留最早一次）。返回拆完的计划和拆掉的条数。"""
+    o = np.lexsort((sch.start_s, sch.target))
+    t = sch.target[o]
+    rep = np.r_[False, t[1:] == t[:-1]] & (ds.priority[t] < ds.priority.max())
+    keep = np.ones(len(sch), bool)
+    keep[o[rep]] = False
+    return Schedule(sch.station[keep], sch.target[keep], sch.start_s[keep], sch.dur_s[keep]), int(rep.sum())
 
 
 def main() -> int:
@@ -59,6 +72,8 @@ def main() -> int:
     ap.add_argument("--profile", choices=sorted(PROFILES), default="default")
     ap.add_argument("--seed", type=int, default=1, help="第一组设置的随机种子，之后每步加 1")
     ap.add_argument("--threads", type=int, default=None, help="弹射链线程数（默认按核数，最多 8）")
+    ap.add_argument("--ruin-below", type=float, default=0.0,
+                    help="某一步涨不到这么多分就拆掉中、低优先级的重复观测再重建（0 = 不拆，默认）")
     ap.add_argument("--out", help="输出目录，默认 方案H初版/outputs/polish/<profile>/")
     ap.add_argument("--no-validate", action="store_true", help="最后不做 Skyfield 校验（只用于试验）")
     args = ap.parse_args()
@@ -92,29 +107,41 @@ def main() -> int:
             export_csv(cfgB, ds, best, out / "best.csv")
             last_save[0] = time.time()
 
-    k, dry = 0, 0
+    k, dry, ruins = 0, 0, 0
+    cur, cur_ev = best, best_ev                             # 这一步从哪份计划接着做（拆过之后不是最好的那份）
     prof = PROFILES[args.profile]
-    while time.time() < hard - 30 and dry < len(prof) + 1:
+    while time.time() < hard - 30 and (args.ruin_below > 0 or dry < len(prof) + 1):
         kw = dict(prof[k % len(prof)])
         kw.setdefault("seed", args.seed + k)
         left = (hard - time.time()) / 60
         m = min(args.step, left)
         before = best_ev["score"]
         t0 = time.time()
-        sch, ci = improve(pbB, best, minutes=m, threads=args.threads, on_best=save, **kw)
+        sch, ci = improve(pbB, cur, minutes=m, threads=args.threads, on_best=save, **kw)
         ev = evaluate(cfgB, ds, sch)
         if ev["combined"] > best_ev["combined"]:
             best, best_ev = sch, ev
         gain = best_ev["score"] - before
+        step_gain = ev["score"] - cur_ev["score"]
         dry = 0 if gain > 1e-6 else dry + 1
         steps.append({"step": k, "settings": kw, "minutes": round(m, 2), "seconds": round(time.time() - t0, 1),
+                      "from_score": round(cur_ev["score"], 3), "to_score": round(ev["score"], 3),
                       "score_before": round(before, 3), "score_after": round(best_ev["score"], 3),
                       "covered": best_ev["covered"], "tasks": best_ev["tasks"]})
-        print(f"第 {k + 1} 步 {kw}：{time.time() - t0:.0f} 秒，得分 {before:.1f} → {best_ev['score']:.1f}"
+        here = f"这一步 {cur_ev['score']:.1f} → {ev['score']:.1f}，" if abs(cur_ev["score"] - before) > 1e-6 else ""
+        print(f"第 {k + 1} 步 {kw}：{time.time() - t0:.0f} 秒，{here}最好 {before:.1f} → {best_ev['score']:.1f}"
               f"（{gain:+.1f}），覆盖 {best_ev['covered']} 颗，已用 {(time.time() - t_start) / 60:.1f} 分钟", flush=True)
+        cur, cur_ev = sch, ev
         export_csv(cfgB, ds, best, out / "best.csv")
         last_save[0] = time.time()
         k += 1
+        if args.ruin_below > 0 and step_gain < args.ruin_below and time.time() < hard - 60:
+            cur, n = drop_repeats(ds, best)
+            cur_ev = evaluate(cfgB, ds, cur)
+            ruins += 1
+            steps[-1]["ruined"] = n
+            print(f"  这一步只涨 {step_gain:.1f} 分：拆掉最好计划里 {n} 次中、低优先级的重复观测，从 {cur_ev['score']:.1f} 分重建",
+                  flush=True)
 
     rep, spec_fit = best, None
     if fit_applies(cfgB):                                    # 与 `obsplan plan` 相同：裁进规范的时间范围
@@ -134,6 +161,7 @@ def main() -> int:
     notes = {k_: v for k_, v in write_json(cfgB, ds, rep, out / f"plan_edge{B}.json").items() if k_ != "path"}
     rel = lambda p: str(p.relative_to(ROOT)) if p.is_relative_to(ROOT) else p.name     # noqa: E731  不写本机绝对路径
     info = {"margin_s": B, "plan": rel(plan), "profile": args.profile, "minutes": args.minutes,
+            "ruin_below": args.ruin_below, "ruins": ruins,
             "input": {k_: e0[k_] for k_ in KEYS}, "polished": {k_: e_rep[k_] for k_ in KEYS}, "steps": steps,
             "short_of_margin": short_of_margin, "legal": legal,
             "violations": None if chk is None else chk["violations"], "spec_fit": spec_fit, "submission_notes": notes}
