@@ -31,7 +31,7 @@ from obsplan.worker import dataset_fingerprint, write_result  # noqa: E402
 PRESETS = {
     "formal": {
         "title": "正式提交文件",
-        "description": "7 天 10 站，留 5 秒边界余量；长跑优化 + 弹射链 + 打磨（破坏-重建）得到的最好计划",
+        "description": "7 天 10 站，留 5 秒边界余量；长跑优化 + 弹射链 + 打磨（破坏-重建，含定向拆解高优先级重复观测）得到的最好计划",
         "plan": "outputs/final_best/best_7d_edge5.csv",
         "submission": "outputs/final_best/submission_7d_edge5.json",
         "edge_margin_s": 5,

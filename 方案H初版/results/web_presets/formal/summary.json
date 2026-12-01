@@ -51,13 +51,13 @@
     "norad_policy": "accept_all"
   },
   "metrics": {
-    "tasks": 15276,
+    "tasks": 15336,
     "covered": 9998,
     "coverage_rate": 0.9998,
-    "score": 36268.556666666664,
-    "combined": 1.1031292706184996,
-    "repeat_tasks": 5278,
-    "mean_dur_s": 131.53836082744175,
+    "score": 36359.74333333333,
+    "combined": 1.1046459139999556,
+    "repeat_tasks": 5338,
+    "mean_dur_s": 130.91568857589985,
     "covered_高": 2022,
     "total_高": 2024,
     "covered_中": 3990,
@@ -69,10 +69,10 @@
       78.8,
       85.3,
       42.9,
-      61.4,
-      68.5,
+      61.5,
+      68.6,
       79.5,
-      97.9,
+      97.8,
       49.9,
       52.1
     ]
@@ -104,9 +104,9 @@
         "targets": 2024,
         "observations": {
           "0": 2,
-          "2": 19,
-          "3": 1100,
-          "4": 903
+          "2": 45,
+          "3": 950,
+          "4": 1027
         }
       },
       {
@@ -114,9 +114,9 @@
         "label": "中",
         "targets": 3990,
         "observations": {
-          "1": 3691,
-          "2": 248,
-          "3": 51
+          "1": 3726,
+          "2": 216,
+          "3": 48
         }
       },
       {
@@ -131,18 +131,18 @@
     "stations": [
       {
         "station": 1,
-        "tasks": 1571,
-        "hours": 56.07
+        "tasks": 1578,
+        "hours": 56.01
       },
       {
         "station": 2,
-        "tasks": 1681,
-        "hours": 64.79
+        "tasks": 1673,
+        "hours": 64.88
       },
       {
         "station": 3,
-        "tasks": 1785,
-        "hours": 70.38
+        "tasks": 1808,
+        "hours": 70.19
       },
       {
         "station": 4,
@@ -151,86 +151,86 @@
       },
       {
         "station": 5,
-        "tasks": 1413,
-        "hours": 49.66
+        "tasks": 1418,
+        "hours": 49.63
       },
       {
         "station": 6,
-        "tasks": 1549,
-        "hours": 55.6
+        "tasks": 1552,
+        "hours": 55.62
       },
       {
         "station": 7,
-        "tasks": 1689,
-        "hours": 65.42
+        "tasks": 1680,
+        "hours": 65.53
       },
       {
         "station": 8,
-        "tasks": 2211,
-        "hours": 79.45
+        "tasks": 2238,
+        "hours": 79.15
       },
       {
         "station": 9,
-        "tasks": 1164,
-        "hours": 40.24
+        "tasks": 1170,
+        "hours": 40.19
       },
       {
         "station": 10,
-        "tasks": 1207,
-        "hours": 42.06
+        "tasks": 1213,
+        "hours": 42.0
       }
     ]
   },
-  "submission_sha256": "37ebc1de6e818b10b72d86b9377f4b0f6441ce8289dac612c83472e920ec5553",
+  "submission_sha256": "3d10c23b5ce25c01a020918460f8bdfeb20333668e7bd367e6dcb1ae5a8b7269",
   "v3": {
-    "tasks": 15276,
+    "tasks": 15336,
     "covered": 9998,
     "covered_known": 9998,
-    "normal": 15276,
+    "normal": 15336,
     "hard_errors": 0,
     "soft_errors": 0,
     "unresolved": 0,
-    "base_score": 36268.556666666664,
+    "base_score": 36359.74333333333,
     "penalty_factor": 1.0,
-    "final_score": 36268.556666666664,
-    "final_score_loose": 36268.556666666664,
-    "combined": 1.1031292706184996,
+    "final_score": 36359.74333333333,
+    "final_score_loose": 36359.74333333333,
+    "combined": 1.1046459139999556,
     "n_targets": 10000,
     "reasons": {},
     "warnings": {
-      "noradId 不足 5 位（整数没有前导 0）": 1105,
-      "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 155
+      "noradId 不足 5 位（整数没有前导 0）": 1097,
+      "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 156
     },
     "clean": true,
     "shrink": [
       {
         "shrink_s": 0.0,
-        "final_score": 36268.556666666664,
+        "final_score": 36359.74333333333,
         "hard": 0,
         "soft": 0,
-        "combined": 1.1031292706184996
+        "combined": 1.1046459139999556
       },
       {
         "shrink_s": 1.0,
-        "final_score": 36268.556666666664,
+        "final_score": 36359.74333333333,
         "hard": 0,
         "soft": 0,
-        "combined": 1.1031292706184996
+        "combined": 1.1046459139999556
       },
       {
         "shrink_s": 2.0,
-        "final_score": 36268.556666666664,
+        "final_score": 36359.74333333333,
         "hard": 0,
         "soft": 0,
-        "combined": 1.1031292706184996
+        "combined": 1.1046459139999556
       }
     ],
     "five_digit_only": {
-      "records_affected": 1260,
-      "final_score": 28617.48015735214,
-      "hard": 1260,
+      "records_affected": 1253,
+      "final_score": 28743.92595333695,
+      "hard": 1253,
       "covered": 9215,
-      "combined": 0.9367243223563326
+      "combined": 0.9388274059167213
     }
   },
   "forecast_source": {
