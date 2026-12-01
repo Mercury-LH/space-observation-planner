@@ -1,11 +1,12 @@
 """按秒跨站弹射链与细网格对偶上界：链只在总分变高时改计划，改完的计划必须满足全部时间约束。"""
+import itertools
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from obsplan import bounds, lagrange
-from obsplan.chain import BIG, Timeline, _direct_fit, _three_ok, _unit_ab, repattern_pass, run_pass
+from obsplan.chain import BIG, Timeline, _direct_fit, _reach_mask, _unit_ab, repattern_pass, run_pass
 from obsplan.checks import structural_violations
 from obsplan.problem import Problem
 from obsplan.refine import refine
@@ -15,15 +16,66 @@ from obsplan.second_dual import Dual, warm_start
 from obsplan.visibility import Windows
 
 
-def test_three_ok():
-    gap = 48 * 3600
-    dur = np.array([120, 120, 120], np.int64)
-    day = 86400
-    lo = np.array([0, 2 * day + 200, 4 * day + 400], np.int64)
-    assert _three_ok(lo, lo + 300, dur, gap)
-    assert _three_ok(lo[::-1].copy(), lo[::-1] + 300, dur, gap)             # 顺序无关
-    lo2 = np.array([0, 2 * day, 4 * day - 3600], np.int64)                  # 第三次离第二次不到 48 小时
-    assert not _three_ok(lo2, lo2 + 300, dur, gap)
+def _order_ok(items, gap):
+    """几次观测（各自的可用区间 [lo, hi] 与时长）能不能排成两两间隔 gap：逐一枚举先后顺序。"""
+    for pm in itertools.permutations(items):
+        t, ok = -BIG, True
+        for lo, hi, d in pm:
+            s = max(lo, t)
+            if s + d > hi:
+                ok = False
+                break
+            t = s + d + gap
+        if ok:
+            return True
+    return False
+
+
+def test_order_ok_reference():
+    gap, day = 48 * 3600, 86400
+    lo = [0, 2 * day + 200, 4 * day + 400]
+    assert _order_ok([(a, a + 300, 120) for a in lo], gap)
+    assert _order_ok([(a, a + 300, 120) for a in lo[::-1]], gap)             # 顺序无关
+    lo2 = [0, 2 * day, 4 * day - 3600]                                       # 第三次离第二次不到 48 小时
+    assert not _order_ok([(a, a + 300, 120) for a in lo2], gap)
+
+
+def test_reach_mask_matches_brute_force():
+    """留节奏 / 重排节奏的"放完这一次后最多能排到几次"：与逐一枚举窗口组合和先后顺序的结果一致（7 天、最多 4 次）。"""
+    rng = np.random.default_rng(11)
+    gap, dmin, day, cap = 48 * 3600, 120, 86400, 4
+    for _ in range(150):
+        nc = int(rng.integers(1, 9))
+        c_l = np.sort(rng.integers(0, 7 * day - 900, nc)).astype(np.int64)
+        c_r = c_l + rng.integers(60, 900, nc)                               # 有的窗口不够 120 秒
+        c_w = np.arange(nc, dtype=np.int64)
+        c_ptr = np.array([0, nc], np.int64)
+        fixed, t = [], int(rng.integers(0, 2 * day))                         # 已有观测：彼此隔够 48 小时
+        for _j in range(int(rng.integers(0, 3))):
+            if t + 240 > 7 * day:
+                break
+            d = int(rng.integers(120, 241))
+            fixed.append((t, t + d))
+            t += d + gap + int(rng.integers(0, day))
+        fs = np.array([a for a, _ in fixed], np.int64)
+        fe = np.array([b for _, b in fixed], np.int64)
+        skip = np.array([int(rng.integers(0, nc))] if rng.random() < 0.3 else [], np.int64)
+        mask = np.full(nc, 7, np.uint8)
+        M, n = _reach_mask(0, fs, fe, skip, c_ptr, c_w, c_l, c_r, gap, dmin, cap, mask)
+        reach = []
+        for ci in range(nc):
+            best = -1
+            if ci not in skip:
+                others = [j for j in range(nc) if j != ci]
+                for r in range(0, cap - len(fixed)):
+                    for sub in itertools.combinations(others, r):
+                        items = [(a, b, b - a) for a, b in fixed] + [(c_l[j], c_r[j], dmin) for j in (ci, *sub)]
+                        if _order_ok(items, gap):
+                            best = max(best, len(items))
+            reach.append(best)
+        Mb = min(cap, max(reach))
+        want = np.array([r >= 0 and r >= Mb for r in reach], np.uint8)
+        assert M == Mb and (mask == want).all() and n == int(want.sum())
 
 
 def test_direct_fit_matches_brute_force():
@@ -74,10 +126,10 @@ def chained(sub):
     assert info["refined"]
     wL, wR = all_bounds(sub, None, workers=2, verbose=False)
     tl = Timeline(sub, wL, wR, ref)
-    cand = np.nonzero((tl.tg_cnt > 0) & (tl.tg_cnt < np.minimum(3, sub.max_obs)) & (sub.P >= 5))[0]
+    cand = np.nonzero((tl.tg_cnt > 0) & (tl.tg_cnt < np.minimum(tl.k_max, sub.max_obs)) & (sub.P >= 5))[0]
     before = tl.score_points()
     r1 = run_pass(tl, cand, max_depth=3, verbose=False)
-    two = np.nonzero((tl.tg_cnt == 2) & (sub.max_obs >= 3) & (sub.P >= 5))[0]
+    two = np.nonzero((tl.tg_cnt >= 2) & (tl.tg_cnt < np.minimum(tl.k_max, sub.max_obs)) & (sub.P >= 5))[0]
     r2 = repattern_pass(tl, two, max_depth=2, verbose=False)
     return ref, tl, before, r1, r2
 
@@ -122,7 +174,7 @@ def test_parallel_pass_is_legal_and_deterministic(sub):
     for _ in range(2):
         tl = Timeline(sub, wL, wR, ref)
         before = tl.score_points()
-        cand = np.nonzero((tl.tg_cnt > 0) & (tl.tg_cnt < np.minimum(3, sub.max_obs)) & (sub.P >= 5))[0]
+        cand = np.nonzero((tl.tg_cnt > 0) & (tl.tg_cnt < np.minimum(tl.k_max, sub.max_obs)) & (sub.P >= 5))[0]
         r = run_pass_parallel(tl, cand, threads=4, max_depth=3, verbose=False, batch=8)
         out, L, R, used = tl.schedule()
         assert not structural_violations(sub, out, by_second=True)
@@ -167,3 +219,45 @@ def test_chain_ai_features_and_model(sub):
     if pred is not None:
         p = pred.prob(F)
         assert ((p >= 0) & (p <= 1)).all()
+
+
+def test_compiled_local_lp_matches_glop(sub):
+    """局部重排的编译版（_lp_fast，释放全局锁）与原来的 GLOP 实现给出同样的最优得分；
+    同一目标两次观测同时进规划（跨夜、要隔 48 小时）的耦合情形也一样。时间线得分的编译版与逐个相加逐位相同。"""
+    sch, _ = lagrange.solve(sub, iters=20, verbose=False)
+    ref, _ = refine(sub, sch)
+    wL, wR = all_bounds(sub, None, workers=2, verbose=False)
+    tl = Timeline(sub, wL, wR, ref)
+    k = 0.4 / (tl.dmax - tl.dmin)
+    for u in range(tl.n_units):
+        py = sum(tl.P[tl.tk_tg[p]] * (0.6 + k * (tl.tk_e[p] - tl.tk_s[p] - tl.dmin)) for p in tl.seq[u])
+        assert tl.units_score([u]) == py
+    checked = coupled = 0
+    rng = np.random.default_rng(0)
+    for y in rng.permutation(np.nonzero(tl.alive[:tl.n] & (tl.tk_w[:tl.n] >= 0))[0])[:60]:
+        u = int(tl.tk_unit[y])
+        seq = [p for p in tl.seq[u] if p != y]
+        for lp_k in (tl.lp_k, 0):
+            a = tl._lp({u: seq}, {}, (int(y),), lp_k)
+            b = tl._lp_glop({u: seq}, {}, (int(y),), lp_k)
+            assert (a is None) == (b is None)
+            if a is not None:
+                assert a[0] == pytest.approx(b[0], abs=1e-6)
+                assert set(a[1]) == set(b[1])
+                checked += 1
+    for x in np.nonzero(tl.tg_cnt >= 2)[0][:40]:              # 两次观测在不同的夜：两条时间线整条进规划，耦合
+        p, q = (int(v) for v in tl.tg_tasks[x, :2])
+        ua, ub = int(tl.tk_unit[p]), int(tl.tk_unit[q])
+        if ua == ub:
+            continue
+        new_seqs = {ua: list(tl.seq[ua]), ub: list(tl.seq[ub])}
+        a = tl._lp(new_seqs, {}, (), 0)
+        b = tl._lp_glop(new_seqs, {}, (), 0)
+        assert (a is None) == (b is None)
+        if a is not None:
+            assert a[0] == pytest.approx(b[0], abs=1e-6)
+            s_p, e_p = a[1][p]
+            s_q, e_q = a[1][q]
+            assert s_q >= e_p + tl.gap or s_p >= e_q + tl.gap
+            coupled += 1
+    assert checked > 50 and coupled > 5
