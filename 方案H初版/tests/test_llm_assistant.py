@@ -53,3 +53,33 @@ def test_openai_compatible_llm_config(monkeypatch):
         "model": "gemini-2.5-flash",
         "label": "大模型",
     }
+
+
+# ---- 以下三条来自 feat/product-experience（侯治民）：相对时刻不误当停机时长、坏输入可恢复、无 key 不联网
+def test_relative_time_does_not_become_outage_duration(cfg, ds):
+    ev, how = parse_event("开始后30小时，6号站停机6小时", cfg, ds, use_llm=False)
+    assert how == "本地规则"
+    assert ev.t_s == 30 * 3600 and ev.hours == 6 and ev.station == 5
+    assert parse_rules("开始后30小时，6号站停机", cfg, ds) is None
+
+
+def test_malformed_relative_time_is_recoverable(cfg, ds):
+    ev, how = parse_event("开始后1.2.3小时，6号站停机6小时", cfg, ds, use_llm=False)
+    assert ev is None and how == "无法解析"
+
+
+def test_no_key_never_calls_remote_assistant(cfg, ds, monkeypatch):
+    from obsplan import llm_assistant as llm
+
+    monkeypatch.setattr(llm, "api_key", lambda: None)
+    monkeypatch.setattr(llm, "llm_config", lambda: None)          # 本分支按 llm_config() 判断有没有配置大模型
+
+    def forbid_chat(*args, **kwargs):
+        raise AssertionError("无 key 时不得调用远程助手")
+
+    monkeypatch.setattr(llm, "chat", forbid_chat)
+    ev, how = llm.parse_event("8月3日12点起6号站停机6小时", cfg, ds)
+    assert ev.hours == 6 and how == "本地规则"
+    assert llm.parse_event("今天天气不错", cfg, ds) == (None, "无法解析")
+    text, how = llm.explain_plan({"tasks": 5, "covered": 4, "score": 18., "combined": .6})
+    assert how == "模板" and "4 颗目标" in text

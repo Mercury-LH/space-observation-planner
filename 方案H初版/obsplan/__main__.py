@@ -193,7 +193,7 @@ def cmd_validate(args) -> int:
                "config": json.loads(cfg.to_json())}
         Path(args.out).write_text(json.dumps(rep, ensure_ascii=False, indent=2, default=float), encoding="utf-8")
         print("报告已写入", args.out)
-    return 0 if chk["legal"] else 1
+    return 0 if chk["legal"] and not skipped else 1
 
 
 def cmd_plan(args) -> int:
@@ -339,8 +339,13 @@ def cmd_score(args) -> int:
     except ValueError:
         print("--shrink 应为逗号分隔的秒数，如 0,1,2")
         return 2
+    forecasts = None
+    if args.forecast:                                       # 例如主办方给的预报窗口文件，格式与提交文件相同
+        from .submission import parse_json
+        forecasts = parse_json(Path(args.forecast).read_bytes())
     t = time.time()
-    res = score_submission(cfg, ds, rows, shrinks=shrinks, cascade_48h=args.cascade_48h, verbose=True)
+    res = score_submission(cfg, ds, rows, shrinks=shrinks, cascade_48h=args.cascade_48h, verbose=True,
+                           forecasts=forecasts)
     print(f"复算 {time.time() - t:.0f} 秒")
     for sh, rep in zip(shrinks, res["reports"]):
         title = "按规范 v3.0 复算" if sh == 0 else f"假设主办方窗口两端各短 {sh:g} 秒"
@@ -356,7 +361,8 @@ def cmd_score(args) -> int:
         if rep["factor_loose"] != rep["factor"]:
             print(f"  对照：覆盖卫星数按\"编号认得出就算\"（{rep['covered']} 颗）时，系数 {rep['factor_loose']:.6f}，"
                   f"最终得分 {rep['final_score_loose']:.1f}")
-    print("\n说明：预报窗口由主办方给出，这里用 Skyfield 逐秒近似，规范不清楚处取更严的理解（详见 obsplan/submission.py 开头）。")
+    print("\n说明：" + (f"预报窗口取自 {args.forecast}" if forecasts is not None else
+                        "预报窗口由主办方给出，这里用 Skyfield 逐秒近似") + "，规范不清楚处取更严的理解（详见 obsplan/submission.py 开头）。")
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps({"input": str(src), "reports": res["reports"]}, ensure_ascii=False,
@@ -512,6 +518,7 @@ def main(argv=None) -> int:
     p.add_argument("plan", help="提交 JSON 或计划 CSV")
     p.add_argument("--shrink", default="0", help="假设主办方窗口两端各短几秒，逗号分隔，如 0,1,2（默认 0）")
     p.add_argument("--cascade-48h", action="store_true", help="48 小时冷却违规后，该卫星之后的观测都判硬错误")
+    p.add_argument("--forecast", help="预报窗口 JSON 数组（四个字段与提交文件相同）；不给就用 Skyfield 逐秒近似")
     p.add_argument("--out", help="把复算报告写成 JSON")
     p.add_argument("--details", help="第一个 shrink 的逐条明细 CSV")
     p.add_argument("--start", help="规划开始 UTC（默认 2026-07-31，规范 v3.0 的时间范围）")

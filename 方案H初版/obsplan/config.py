@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,12 +64,13 @@ class Config:
     score_ref: str | float = "sumP"
 
     # ---- 运行 ----
-    cache_dir: str = str(SCHEME_DIR / "cache")
+    cache_dir: str = os.environ.get("OBSPLAN_CACHE", str(SCHEME_DIR / "cache"))
     seed: int = 2026
 
     @property
     def start_dt(self) -> datetime:
-        return datetime.fromisoformat(self.start_utc).replace(tzinfo=timezone.utc)
+        value = datetime.fromisoformat(self.start_utc)
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
     @property
     def n_cells(self) -> int:

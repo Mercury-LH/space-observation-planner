@@ -50,6 +50,7 @@ TIME_FMT = "%Y-%m-%dT%H:%M:%SZ"
 _TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 
 NORMAL, SOFT, HARD = "正常", "软错误", "硬错误"
+NOT_5_DIGIT = "noradId 不是 5 位数（按只认 5 位编号的理解）"
 
 
 def _utc(s: str) -> datetime:
@@ -146,9 +147,10 @@ class Parsed:
 
 
 def parse_records(cfg: Config, ds: Dataset, rows: list, spec_start: str = SPEC_START,
-                  spec_end: str = SPEC_END) -> Parsed:
+                  spec_end: str = SPEC_END, five_digit_only: bool = False) -> Parsed:
     """按规范第 2–4、10 节检查每一条：字段齐全、类型、编号和站点认得出、时间格式、时间范围。
-    排序要求单独统计在 warnings 里（规范没说排序不对怎么罚）。"""
+    排序要求单独统计在 warnings 里（规范没说排序不对怎么罚）。
+    five_digit_only=True：按"主办方只认 5 位编号"的理解，不是 5 位的编号判硬错误（默认只提醒）。"""
     n = len(rows)
     idx = {int(s): i for i, s in enumerate(ds.satnum)}
     sites = {site_code(j): j for j in range(ds.n_stations)}
@@ -169,7 +171,9 @@ def parse_records(cfg: Config, ds: Dataset, rows: list, spec_start: str = SPEC_S
             hard[k].append("未知卫星编号")
         else:
             tg[k] = idx[nid]
-            if len(str(nid)) > 5:
+            if five_digit_only and len(str(nid)) != 5:
+                hard[k].append(NOT_5_DIGIT)
+            elif len(str(nid)) > 5:
                 warn["noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）"] += 1
             elif len(str(nid)) < 5:
                 warn["noradId 不足 5 位（整数没有前导 0）"] += 1
@@ -315,6 +319,40 @@ def judge_window(start: float, end: float, first: int, ok: np.ndarray, shrink_s:
     return True, float(dev), float(inter[k])
 
 
+def judge_intervals(start: float, end: float, wins: np.ndarray, shrink_s: float = 0.0) -> tuple:
+    """和 judge_window 一样，但预报窗口直接给出（wins 是 (k, 2) 的起止秒数，例如主办方的预报窗口文件）。"""
+    if len(wins) == 0:
+        return False, np.inf, 0.0
+    ra, rb = wins[:, 0] + shrink_s, wins[:, 1] - shrink_s
+    keep = ra <= rb
+    ra, rb = ra[keep], rb[keep]
+    if len(ra) == 0:
+        return False, np.inf, 0.0
+    inter = np.minimum(end, rb) - np.maximum(start, ra)
+    k = int(np.argmax(inter))
+    if inter[k] < 0:
+        return False, np.inf, 0.0
+    dev = max(0.0, ra[k] - start) + max(0.0, end - rb[k])
+    return True, float(dev), float(inter[k])
+
+
+def forecast_windows(cfg: Config, ds: Dataset, forecasts: list) -> dict:
+    """预报窗口列表（与提交文件同样的四个字段）→ {(目标下标, 站点下标): (k, 2) 起止秒数}。认不出的条目报错。"""
+    idx = {int(s): i for i, s in enumerate(ds.satnum)}
+    sites = {site_code(j): j for j in range(ds.n_stations)}
+    out = defaultdict(list)
+    for n, r in enumerate(forecasts):
+        if not isinstance(r, dict) or any(f not in r for f in FIELDS):
+            raise ValueError(f"预报窗口第 {n + 1} 条缺少字段")
+        if r["noradId"] not in idx or r["siteCode"] not in sites:
+            raise ValueError(f"预报窗口第 {n + 1} 条的卫星编号或站点认不出")
+        a, b = ((_utc(r[k]) - cfg.start_dt).total_seconds() for k in ("startTime", "endTime"))
+        if not b > a:
+            raise ValueError(f"预报窗口第 {n + 1} 条结束不晚于开始")
+        out[idx[r["noradId"]], sites[r["siteCode"]]].append((a, b))
+    return {k: np.array(sorted(v), float) for k, v in out.items()}
+
+
 # ---------------------------------------------------------------- 计分
 
 def classify(cfg: Config, overlap: bool, dev: float, eff: float) -> tuple[str, str | None]:
@@ -358,12 +396,14 @@ def summarize(cfg: Config, priority: np.ndarray, target: np.ndarray, status: lis
 
 
 def score_submission(cfg: Config, ds: Dataset, rows: list, shrinks=(0.0,), cascade_48h: bool = False,
-                     verbose: bool = False, spec_start: str = SPEC_START, spec_end: str = SPEC_END) -> dict:
+                     verbose: bool = False, spec_start: str = SPEC_START, spec_end: str = SPEC_END,
+                     forecasts: list | None = None, five_digit_only: bool = False) -> dict:
     """按规范 v3.0 复算一份提交（rows 为 load_json 读出的列表）。逐秒可见性只算一次，shrinks 里每个收紧秒数各出一份结果。
+    forecasts：给出预报窗口列表（例如主办方的预报窗口文件）时直接用它，不再用 Skyfield 逐秒近似。
 
     返回 {"parsed": Parsed, "reports": [每个 shrink 一份汇总], "details": [每个 shrink 一份逐条明细]}。
     汇总里 reasons 是各原因的条数（一条有多个原因时都计入，状态按最重的算）。"""
-    p = parse_records(cfg, ds, rows, spec_start, spec_end)
+    p = parse_records(cfg, ds, rows, spec_start, spec_end, five_digit_only)
     res_hard = resource_errors(cfg, p, cascade_48h)
     n = len(rows)
     fmt_ok = np.array([not h for h in p.hard], bool)          # 格式已判硬错误的不再算逐秒可见性
@@ -372,7 +412,11 @@ def score_submission(cfg: Config, ds: Dataset, rows: list, shrinks=(0.0,), casca
     pad = int(np.ceil(TOL_SOFT_S + max(shrinks, default=0.0))) + 2
     first = np.floor(p.start_s[vis]).astype(np.int64) - pad
     last = np.ceil(p.end_s[vis]).astype(np.int64) + pad
-    masks = visibility_masks(cfg, ds, p.station[vis], p.target[vis], first, last, verbose) if len(vis) else []
+    fw = None if forecasts is None else forecast_windows(cfg, ds, forecasts)
+    if fw is not None:
+        masks = []
+    else:
+        masks = visibility_masks(cfg, ds, p.station[vis], p.target[vis], first, last, verbose) if len(vis) else []
     pri = np.where(p.target >= 0, ds.priority[np.maximum(p.target, 0)], 0.0)
     ref = score_ref(cfg, ds)
     reports, details = [], []
@@ -381,7 +425,11 @@ def score_submission(cfg: Config, ds: Dataset, rows: list, shrinks=(0.0,), casca
         reasons = [list(p.hard[k]) + list(res_hard[k]) for k in range(n)]
         dev, eff = np.full(n, np.nan), np.zeros(n)
         for m, k in enumerate(vis):
-            ov, dev[k], eff[k] = judge_window(p.start_s[k], p.end_s[k], int(first[m]), masks[m], sh)
+            if fw is None:
+                ov, dev[k], eff[k] = judge_window(p.start_s[k], p.end_s[k], int(first[m]), masks[m], sh)
+            else:
+                wins = fw.get((int(p.target[k]), int(p.station[k])), np.zeros((0, 2)))
+                ov, dev[k], eff[k] = judge_intervals(p.start_s[k], p.end_s[k], wins, sh)
             s, why = classify(cfg, ov, dev[k], eff[k])
             if why:
                 reasons[k].append(why)
@@ -410,3 +458,145 @@ def details_rows(rows: list, det: dict) -> list[dict]:
                     "deviation_s": "" if not np.isfinite(det["deviation_s"][k]) else f"{det['deviation_s'][k]:g}",
                     "effective_s": f"{det['effective_s'][k]:g}", "score": f"{det['score'][k]:.4f}"})
     return out
+
+
+# ---------------------------------------------------------------- 网页交付（obsplan/worker.py、obsplan/api.py 用）
+# 网页后台原来有一套自己的评分（feat/product-experience 分支），整合时统一成本文件这一套，口径见文件开头；
+# 下面保留那套的接口名（records、to_schedule、parse_json 等），并把复算结果转成网页结果页读的格式。
+
+START = _utc(SPEC_START)
+END = _utc(SPEC_END)
+END_EXCLUSIVE = END + timedelta(seconds=1)
+POLICY = {
+    "version": "v3.0-scheme-h-1",
+    "document": "主办方提交格式规范 v3.0（2026-11-23）",
+    "forecast": "主办方的预报窗口拿不到时，用 Skyfield 逐秒近似：仰角 10–85°、站点太阳高度角 < −6°、目标受照",
+    "deviation": "观测落在预报窗口外的秒数，开始和结束两端相加",
+    "over_5s": "偏差超过 5 秒一律判硬错误",
+    "short_overlap": "与预报窗口的交集不足 120 秒判硬错误",
+    "adjacency": "30 秒切换、48 小时间隔：与此前同站（同卫星）所有记录中最晚的结束时刻比，违规的算后一条",
+    "coverage": "错误率的分母：至少有一条不是硬错误的卫星数",
+    "norad_id": "目录里认得出的整数编号都接受；不是 5 位的给出提醒，并另算主办方不认时的分数",
+}
+_STATUS_EN = {NORMAL: "normal", SOFT: "soft", HARD: "hard"}
+
+
+def utc(value: datetime) -> str:
+    return value.astimezone(timezone.utc).strftime(TIME_FMT)
+
+
+def json_bytes(value) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+
+def parse_json(data: str | bytes) -> list:
+    """严格读 JSON 数组：不允许 NaN/Infinity、不允许同一对象里字段重复（网页上传和下载自检用）。"""
+    def reject(value):
+        raise ValueError(f"JSON 不允许 {value}")
+
+    def unique(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError(f"重复 JSON 字段：{key}")
+            out[key] = value
+        return out
+
+    if isinstance(data, bytes):
+        data = data.decode("utf-8-sig")
+    value = json.loads(data, parse_constant=reject, object_pairs_hook=unique)
+    if not isinstance(value, list):
+        raise ValueError("提交文件必须为标准 JSON 数组")
+    return value
+
+
+def records(cfg: Config, ds: Dataset, sch: Schedule) -> list[dict]:
+    """导出提交记录（to_records），并确认起止都是整秒、都在规范时间范围里；不满足就报错，不静默修改。
+    计划要先经 fit_to_range（它会取整并裁进范围）。"""
+    a = np.asarray(sch.start_s, float)
+    d = np.asarray(sch.dur_s, float)
+    if not (np.isfinite(a).all() and np.isfinite(d).all() and np.all(a == np.rint(a)) and np.all(d == np.rint(d))):
+        raise ValueError("提交计划的起止时间必须是整秒")
+    out = to_records(cfg, ds, sch)
+    for r in out:
+        if not START <= _utc(r["startTime"]) < _utc(r["endTime"]) <= END:
+            raise ValueError("观测超出 v3.0 时间范围")
+    return out
+
+
+def to_schedule(rows: list, cfg: Config, ds: Dataset) -> Schedule:
+    """严格重新解析提交记录：任何一条格式不对、或排序不对都报错，不跳过。"""
+    p = parse_records(cfg, ds, rows)
+    bad = [(k, h) for k, h in enumerate(p.hard) if h]
+    if bad:
+        k, h = bad[0]
+        raise ValueError(f"第 {k + 1} 条：{'；'.join(h)}（共 {len(bad)} 条有问题）")
+    order_warn = [w for w in p.warnings if "排列" in w or "顺序" in w or "升序" in w]
+    if order_warn:
+        raise ValueError("；".join(order_warn))
+    return Schedule(p.station, p.target, p.start_s, p.end_s - p.start_s)
+
+
+def submission_problem(pb, stations: list[int], five_digit_only: bool = False):
+    """网页只选部分站点（或只排 5 位编号）时的子问题；选全部站点且不限编号时原样返回。保留原始目标下标。"""
+    stations = sorted(set(int(s) for s in stations))
+    if stations == list(range(pb.ds.n_stations)) and not five_digit_only:
+        return pb
+    from .problem import Problem
+    from .visibility import Windows
+    sel = np.isin(pb.w_st, stations)
+    if five_digit_only:
+        sel &= ((pb.ds.satnum >= 10000) & (pb.ds.satnum <= 99999))[pb.w_tg]
+    w = pb.win
+    sub = Windows(w.station[sel], w.target[sel], w.k0[sel], w.k1[sel], w.dark, w.n_samples, w.sgp4_failed)
+    if hasattr(w, "short"):
+        st, tg, k0, k1 = w.short
+        keep = np.isin(st, stations)
+        if five_digit_only:
+            keep &= ((pb.ds.satnum >= 10000) & (pb.ds.satnum <= 99999))[tg]
+        sub.short = (st[keep], tg[keep], k0[keep], k1[keep])
+    return Problem.build(pb.cfg, pb.ds, sub)
+
+
+def web_report(cfg: Config, ds: Dataset, rows: list, shrinks=(0.0, 1.0, 2.0), forecasts: list | None = None,
+               source: dict | None = None, verbose: bool = False) -> dict:
+    """按本文件的口径复算，输出网页结果页读的格式：逐条 tasks（status 为 normal/soft/hard）+ summary。
+    summary 里另有：窗口两端各收紧 1、2 秒时的分数（shrink），以及主办方只认 5 位编号时的分数（five_digit_only）。"""
+    import hashlib
+    shrinks = tuple(dict.fromkeys([0.0, *[float(x) for x in shrinks]]))
+    res = score_submission(cfg, ds, rows, shrinks=shrinks, forecasts=forecasts, verbose=verbose)
+    p, rep, det = res["parsed"], res["reports"][0], res["details"][0]
+    tasks = []
+    for k, row in enumerate(rows):
+        dev = det["deviation_s"][k]
+        tasks.append({"task_id": k + 1, "observation": row, "status": _STATUS_EN[det["status"][k]],
+                      "reasons": list(det["reasons"][k]),
+                      "effective_duration_s": float(det["effective_s"][k]),
+                      "deviation_s": None if not np.isfinite(dev) else float(dev),
+                      "score": float(det["score"][k])})
+    # 主办方只认 5 位编号时：不是 5 位的记录改判硬错误，重新汇总（不用重算可见性）
+    nid = [r.get("noradId") if isinstance(r, dict) else None for r in rows]
+    not5 = np.array([isinstance(n, int) and not isinstance(n, bool) and len(str(n)) != 5 for n in nid], bool)
+    status5 = [HARD if not5[k] else s for k, s in enumerate(det["status"])]
+    pri = np.where(p.target >= 0, ds.priority[np.maximum(p.target, 0)], 0.0)
+    strict = summarize(cfg, pri, p.target, status5, det["effective_s"], ds.n_targets, score_ref(cfg, ds))
+    strict.pop("task_score")
+    format_errors = [{"task_id": k + 1, "reason": "；".join(h)} for k, h in enumerate(p.hard) if h]
+    order_warn = {w: c for w, c in p.warnings.items() if "排列" in w or "顺序" in w or "升序" in w}
+    summary = {
+        "tasks": len(rows), "covered": rep["covered_scoring"], "covered_known": rep["covered"],
+        "normal": rep["normal"], "hard_errors": rep["hard"], "soft_errors": rep["soft"], "unresolved": 0,
+        "base_score": rep["valid_score"], "penalty_factor": rep["factor"], "final_score": rep["final_score"],
+        "final_score_loose": rep["final_score_loose"], "combined": rep["combined"],
+        "n_targets": int(ds.n_targets), "reasons": rep["reasons"], "warnings": p.warnings,
+        "clean": bool(rows) and rep["hard"] == 0 and rep["soft"] == 0 and not format_errors and not order_warn,
+        "shrink": [{"shrink_s": r["shrink_s"], "final_score": r["final_score"], "hard": r["hard"], "soft": r["soft"],
+                    "combined": r["combined"]} for r in res["reports"]],
+        "five_digit_only": {"records_affected": int(not5.sum()), "final_score": strict["final_score"],
+                            "hard": strict["hard"], "covered": strict["covered_scoring"],
+                            "combined": strict["combined"]},
+    }
+    src = source or {"kind": "skyfield-local-1s" if forecasts is None else "provided-file", "official": False}
+    return {"policy": POLICY, "forecast_source": src, "tasks": tasks, "format_valid": not format_errors and not order_warn,
+            "format_errors": format_errors, "summary": summary,
+            "submission_sha256": hashlib.sha256(json_bytes(rows)).hexdigest()}
