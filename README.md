@@ -38,7 +38,7 @@
   ```bash
   uv sync --extra app
   uv run python -m obsplan plan --validate                                       # 推荐档（7 天，约 2 分钟）
-  uv run python -m obsplan score outputs/final_best/submission_7d_edge5.json --shrink 0,5   # 正式提交文件（7 天，留 5 秒余量，36268.6，0 错误）
+  uv run python -m obsplan score outputs/final_best/submission_7d_edge5.json --shrink 0,5   # 正式提交文件（7 天，留 5 秒余量，36359.7，0 错误）
   uv run python -m obsplan validate outputs/final_best/best_7d_edge5.csv         # Skyfield 逐秒复核正式计划
   uv run python -m obsplan plan --edge-margin 5 --mode fast --chain 9            # 从头生成同样设置的计划（约 10 分钟）
   uv run python -m obsplan export 某计划.csv -o 某计划.json                        # 任何计划导出成主办方格式 v3.0
