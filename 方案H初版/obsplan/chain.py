@@ -1771,23 +1771,28 @@ def drop_pass(tl: Timeline, max_priority: float = 3.0) -> dict:
 
 
 def cover_pass(tl: Timeline, max_depth: int = 4, shift: int = 4, retries: int = 6,
-               deadline: float | None = None) -> dict:
+               deadline: float | None = None, protect: bool = False) -> dict:
     """没覆盖到的目标逐个找链。多覆盖一颗在综合指标里值 vc / vs 分（赛题口径约 3 分），所以丢的得分只要比这少就接受；
-    腾位置时可以直接删掉任何优先级的重复观测（一次 120 秒的高优先级重复观测也只值 3 分，还不算新观测自己的得分）。"""
+    腾位置时可以直接删掉任何优先级的重复观测（一次 120 秒的高优先级重复观测也只值 3 分，还不算新观测自己的得分）。
+    protect：先只许删最高优先级以外的重复观测（逼搜索去找顶走、换位置的链，不直接拆高优先级的第 3、4 次），
+    这样找不到的目标再放开删任何优先级。默认关（与原来完全相同）。"""
     pb = tl.pb
     bonus = float(pb.vc / pb.vs)
     unc = np.nonzero((tl.tg_cnt == 0) & (pb.max_obs > 0) & (np.diff(tl.c_ptr) > 0))[0]
     unc = unc[np.argsort(-pb.P[unc], kind="stable")]
     t0 = time.time()
     ok, pts = 0, 0.0
-    for x in unc:
-        if deadline is not None and time.time() > deadline:
-            break
-        g = tl.try_add(int(x), max_depth=max_depth, min_gain=-bonus + 1e-6, shift=shift, retries=retries,
-                       drop_below=1e9)
-        if tl.tg_cnt[x] > 0:
-            ok += 1
-            pts += g
+    for lim in ((float(pb.P.max()), 1e9) if protect else (1e9,)):
+        for x in unc:
+            if deadline is not None and time.time() > deadline:
+                break
+            if tl.tg_cnt[x] > 0:
+                continue
+            g = tl.try_add(int(x), max_depth=max_depth, min_gain=-bonus + 1e-6, shift=shift, retries=retries,
+                           drop_below=lim)
+            if tl.tg_cnt[x] > 0:
+                ok += 1
+                pts += g
     return {"tried": int(len(unc)), "covered": ok, "gain_points": pts, "seconds": time.time() - t0}
 
 
@@ -1875,7 +1880,8 @@ def improve(pb: Problem, sch: Schedule, minutes: float = 5.0, depth: int = 4, ro
             bounds=None, workers: int = 4, verbose: bool = False, on_best=None,
             threads: int | None = None, cover: bool = True, pattern: bool = True,
             cycles: int | None = None, staged: bool = True, fill: bool = True,
-            reserve_s: float = 4.0, relocate: bool = True, escalate_gain: float = 3e-4) -> tuple[Schedule, dict]:
+            reserve_s: float = 4.0, relocate: bool = True, escalate_gain: float = 3e-4,
+            cover_protect: bool = False) -> tuple[Schedule, dict]:
     """弹射链的整套流程（scripts/chain_run.py 与 `obsplan plan --chain` 共用）：按 rounds 里的时间线切法轮换，
     每种切法：删低价值重复 → 补覆盖 → 弹射链一遍（留节奏）→ 删低价值重复 → 重排节奏（先做"节奏卡死"的目标）
     → 全局按秒精修，只保留变好的。每轮结束后（以及限时收尾阶段）做多线程"换位置"（relocate）把低/中优先级任务
@@ -1997,7 +2003,8 @@ def improve(pb: Problem, sch: Schedule, minutes: float = 5.0, depth: int = 4, ro
             drop_pass(tl)
             tick("删重复")
             if cover:
-                cp = cover_pass(tl, max_depth=max(cur_depth, 4), shift=shift, retries=retries, deadline=chain_deadline)
+                cp = cover_pass(tl, max_depth=max(cur_depth, 4), shift=shift, retries=retries, deadline=chain_deadline,
+                                protect=cover_protect)
                 tick("补覆盖")
                 note(cp, spec, "cover", 0, tl)
                 say(f"  [弹射链] 切法 {spec}：补覆盖 {cp['covered']}/{cp['tried']} 颗（{cp['seconds']:.1f}s）")

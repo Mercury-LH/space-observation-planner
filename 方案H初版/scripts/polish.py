@@ -12,6 +12,13 @@
 --ruin-below G（破坏-重建）：某一步涨不到 G 分，就把当前最好计划里中、低优先级目标的重复观测全部拆掉
 （每颗只留最早一次，覆盖不变），从拆完的计划接着做。对偶上界的最优解几乎不排中优先级重复、把时间留给高优先级
 的第 4 次观测；一点点换位置很难从现有结构走过去，整体拆掉再重建可以。只接受比最好计划更好的结果。
+--ruin-high F（定向拆解，2026-12-01 起正式文件用它）：破坏时再随机挑 F 比例"还没排满最多次数"的高优先级目标，
+拆掉它们除最早一次以外的观测，让弹射链按"第 1、3、5、7 天各一次"的节奏重排。实测 F = 0.10～0.20 明显好于只拆
+中低优先级重复（同一起点 40 分钟左右 +24～28 分对 +2～8 分），0.35 拆太多、重建不回来。配合 --ruin-first（第一步之前
+就先拆一次）和多路并行、定期把全局最好分发给各路使用，见 docs/最终提交_2026-12-01.md。
+--ruin-single / --ruin-days / --cover-protect：拆掉某几天的中低优先级单次覆盖、先只重建高优先级、再补覆盖（补覆盖时
+先只许删中低优先级重复观测）。试过没用（补回覆盖后比起点低约 56 分），保留供以后试验。--ruin-travel：从最近一步而不是
+最好计划拆（记录对记录），未测。
 每次变好都把当前最好存成 <out>/best.csv（可以随时停，停了用它接着跑）。最后与 scripts/margin_repair.py 相同：
 裁进规范的时间范围，按不留余量的真实边界核对每个任务离边界至少 B 秒，Skyfield 逐秒校验，
 写 <out>/plan_edge{B}.csv、plan_edge{B}.json（提交格式）和 polish_edge{B}.json（每一步的记录）。
@@ -63,6 +70,41 @@ def drop_repeats(ds, sch: Schedule) -> tuple[Schedule, int]:
     return Schedule(sch.station[keep], sch.target[keep], sch.start_s[keep], sch.dur_s[keep]), int(rep.sum())
 
 
+def drop_high(ds, sch: Schedule, frac: float, rng: np.random.Generator, k_max: int) -> tuple[Schedule, int]:
+    """定向拆解：随机挑 frac 比例"只排了不到 k_max 次"的最高优先级目标，拆掉它们除最早一次以外的观测（覆盖不变），
+    让弹射链按 k_max 次的节奏重排（7 天排四次要求第一次在第一天、最后一次在第七天）。"""
+    if frac <= 0:
+        return sch, 0
+    top = ds.priority.max()
+    cnt = np.bincount(sch.target, minlength=len(ds.priority))
+    cand = np.flatnonzero((ds.priority == top) & (cnt >= 2) & (cnt < k_max))
+    pick = cand[rng.random(len(cand)) < frac]
+    if not len(pick):
+        return sch, 0
+    sel = np.zeros(len(ds.priority), bool)
+    sel[pick] = True
+    o = np.lexsort((sch.start_s, sch.target))
+    t = sch.target[o]
+    rep = np.r_[False, t[1:] == t[:-1]] & sel[t]
+    keep = np.ones(len(sch), bool)
+    keep[o[rep]] = False
+    return Schedule(sch.station[keep], sch.target[keep], sch.start_s[keep], sch.dur_s[keep]), int(rep.sum())
+
+
+def drop_single(ds, sch: Schedule, frac: float, rng: np.random.Generator, days: tuple[int, ...]) -> tuple[Schedule, int]:
+    """拆单次覆盖：随机挑 frac 比例"只观测一次、且这一次落在 days（第几天，从 1 起）"的中、低优先级目标，把这一次拆掉
+    （这些目标暂时没覆盖）。用来给高优先级的第 1、7 天腾地方；之后先只重建高优先级、再补覆盖（见 --ruin-single）。"""
+    if frac <= 0:
+        return sch, 0
+    top = ds.priority.max()
+    cnt = np.bincount(sch.target, minlength=len(ds.priority))
+    day = (sch.start_s // 86400).astype(np.int64) + 1
+    m = (cnt[sch.target] == 1) & (ds.priority[sch.target] < top) & np.isin(day, np.asarray(days))
+    m &= rng.random(len(sch)) < frac
+    keep = ~m
+    return Schedule(sch.station[keep], sch.target[keep], sch.start_s[keep], sch.dur_s[keep]), int(m.sum())
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--margin", type=int, required=True, help="边界余量 B（秒，0～10；输入计划须已满足）")
@@ -74,6 +116,17 @@ def main() -> int:
     ap.add_argument("--threads", type=int, default=None, help="弹射链线程数（默认按核数，最多 8）")
     ap.add_argument("--ruin-below", type=float, default=0.0,
                     help="某一步涨不到这么多分就拆掉中、低优先级的重复观测再重建（0 = 不拆，默认）")
+    ap.add_argument("--ruin-high", type=float, default=0.0,
+                    help="破坏时再随机拆掉这个比例的'不足最多次数'的高优先级目标的重复观测（0 = 不拆，默认）")
+    ap.add_argument("--ruin-travel", type=float, default=0.0,
+                    help="破坏时如果最近一步的计划离最好不到这么多分，就从最近一步的计划拆（记录对记录；0 = 总从最好的拆）")
+    ap.add_argument("--ruin-first", action="store_true", help="第一步之前先破坏一次（配合 --ruin-high 试定向拆解）")
+    ap.add_argument("--ruin-single", type=float, default=0.0,
+                    help="破坏时再随机拆掉这个比例的'只观测一次、且在 --ruin-days 那几天'的中低优先级目标（暂时不覆盖）；"
+                         "下一步先不补覆盖、只重建高优先级，再补覆盖（0 = 不拆，默认）")
+    ap.add_argument("--ruin-days", default="1,7", help="--ruin-single 拆哪几天的单次覆盖（第几天，从 1 起）")
+    ap.add_argument("--cover-protect", action="store_true",
+                    help="补覆盖时先只许删中低优先级的重复观测，找不到链再放开（obsplan.chain.cover_pass 的 protect）")
     ap.add_argument("--out", help="输出目录，默认 方案H初版/outputs/polish/<profile>/")
     ap.add_argument("--no-validate", action="store_true", help="最后不做 Skyfield 校验（只用于试验）")
     args = ap.parse_args()
@@ -110,11 +163,29 @@ def main() -> int:
     k, dry, ruins = 0, 0, 0
     cur, cur_ev = best, best_ev                             # 这一步从哪份计划接着做（拆过之后不是最好的那份）
     prof = PROFILES[args.profile]
+    days = tuple(int(x) for x in args.ruin_days.split(","))
+    pending = False                                         # 刚拆了单次覆盖：下一步先只重建高优先级
+    if args.ruin_first:
+        cur, n = drop_repeats(ds, best)
+        rng = np.random.default_rng(args.seed * 1000 + ruins)
+        cur, nh = drop_high(ds, cur, args.ruin_high, rng, pbB.k_max)
+        cur, ns = drop_single(ds, cur, args.ruin_single, rng, days)
+        pending = ns > 0
+        cur_ev = evaluate(cfgB, ds, cur)
+        ruins += 1
+        print(f"  先破坏：拆掉 {n} 次中、低优先级的重复观测、{nh} 次高优先级重复观测、{ns} 次单次覆盖，"
+              f"从 {cur_ev['score']:.1f} 分、覆盖 {cur_ev['covered']} 颗重建", flush=True)
     while time.time() < hard - 30 and (args.ruin_below > 0 or dry < len(prof) + 1):
         kw = dict(prof[k % len(prof)])
         kw.setdefault("seed", args.seed + k)
         left = (hard - time.time()) / 60
         m = min(args.step, left)
+        if args.cover_protect:
+            kw["cover_protect"] = True
+        if pending:                                         # 先不补覆盖、不补中低优先级重复，只给高优先级找链
+            kw.update(cover=False, fill=False)
+            m = min(m, 5.0)
+            pending = False
         before = best_ev["score"]
         t0 = time.time()
         sch, ci = improve(pbB, cur, minutes=m, threads=args.threads, on_best=save, **kw)
@@ -136,11 +207,22 @@ def main() -> int:
         last_save[0] = time.time()
         k += 1
         if args.ruin_below > 0 and step_gain < args.ruin_below and time.time() < hard - 60:
-            cur, n = drop_repeats(ds, best)
+            base, where = best, "最好计划"
+            if args.ruin_travel > 0 and sch is not best and ev["score"] >= best_ev["score"] - args.ruin_travel:
+                base, where = sch, f"最近一步的计划（{ev['score']:.1f}）"
+            cur, n = drop_repeats(ds, base)
+            rng = np.random.default_rng(args.seed * 1000 + ruins)
+            cur, nh = drop_high(ds, cur, args.ruin_high, rng, pbB.k_max)
+            cur, ns = drop_single(ds, cur, args.ruin_single, rng, days)
+            pending = ns > 0
+            if ns:
+                nh = f"{nh}（另拆 {ns} 次单次覆盖）"
             cur_ev = evaluate(cfgB, ds, cur)
             ruins += 1
             steps[-1]["ruined"] = n
-            print(f"  这一步只涨 {step_gain:.1f} 分：拆掉最好计划里 {n} 次中、低优先级的重复观测，从 {cur_ev['score']:.1f} 分重建",
+            steps[-1]["ruined_high"] = nh
+            extra = f"、{nh} 次高优先级重复观测" if nh else ""
+            print(f"  这一步只涨 {step_gain:.1f} 分：拆掉{where}里 {n} 次中、低优先级的重复观测{extra}，从 {cur_ev['score']:.1f} 分重建",
                   flush=True)
 
     rep, spec_fit = best, None
