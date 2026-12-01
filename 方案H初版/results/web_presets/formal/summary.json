@@ -1,0 +1,240 @@
+{
+  "run_id": "formal",
+  "algo": "H 价格协调（推荐）",
+  "config": {
+    "start_utc": "2026-07-31T00:00:00",
+    "days": 7.0,
+    "cell_s": 30,
+    "elev_min": 10.0,
+    "elev_max": 85.0,
+    "use_sun": true,
+    "sun_max": -6.0,
+    "use_sunlit": true,
+    "elev_margin": 0.02,
+    "sun_margin": 0.05,
+    "sunlit_margin_km": 10.0,
+    "edge_margin_s": 5,
+    "moon_sep_deg": 0.0,
+    "moon_margin_deg": 0.5,
+    "obs_min_s": 120,
+    "obs_max_s": 240,
+    "switch_s": 30,
+    "repeat_gap_h": 48.0,
+    "priority_score": {
+      "高": 5.0,
+      "中": 3.0,
+      "低": 2.0
+    },
+    "w_cov": 0.5,
+    "w_score": 0.5,
+    "score_ref": "sumP",
+    "seed": 2026
+  },
+  "request": {
+    "date": "2026-07-31",
+    "days": 7,
+    "stations": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "algo": "H",
+    "tier": "polished",
+    "edge_margin_s": 5,
+    "norad_policy": "accept_all"
+  },
+  "metrics": {
+    "tasks": 15276,
+    "covered": 9998,
+    "coverage_rate": 0.9998,
+    "score": 36268.556666666664,
+    "combined": 1.1031292706184996,
+    "repeat_tasks": 5278,
+    "mean_dur_s": 131.53836082744175,
+    "covered_高": 2022,
+    "total_高": 2024,
+    "covered_中": 3990,
+    "total_中": 3990,
+    "covered_低": 3986,
+    "total_低": 3986,
+    "station_busy_h": [
+      69.2,
+      78.8,
+      85.3,
+      42.9,
+      61.4,
+      68.5,
+      79.5,
+      97.9,
+      49.9,
+      52.1
+    ]
+  },
+  "runtime_s": 0.0,
+  "notes": {
+    "input_sha256": "dc3b94a118159ad2faa305e4ce8b4669ce0529bf6293808cf6c3bac9652f9d9d",
+    "edge_margin_s": 5,
+    "tier": "polished",
+    "norad_policy": "accept_all",
+    "spec_fit": {
+      "trimmed": 0,
+      "dropped": 0,
+      "trimmed_s": 0
+    },
+    "full_problem_supplement": true,
+    "source_plan": "outputs/final_best/best_7d_edge5.csv"
+  },
+  "validation": {
+    "legal": true,
+    "violations": {},
+    "task_violations": {}
+  },
+  "stats": {
+    "by_priority": [
+      {
+        "priority": 5.0,
+        "label": "高",
+        "targets": 2024,
+        "observations": {
+          "0": 2,
+          "2": 19,
+          "3": 1100,
+          "4": 903
+        }
+      },
+      {
+        "priority": 3.0,
+        "label": "中",
+        "targets": 3990,
+        "observations": {
+          "1": 3691,
+          "2": 248,
+          "3": 51
+        }
+      },
+      {
+        "priority": 2.0,
+        "label": "低",
+        "targets": 3986,
+        "observations": {
+          "1": 3986
+        }
+      }
+    ],
+    "stations": [
+      {
+        "station": 1,
+        "tasks": 1571,
+        "hours": 56.07
+      },
+      {
+        "station": 2,
+        "tasks": 1681,
+        "hours": 64.79
+      },
+      {
+        "station": 3,
+        "tasks": 1785,
+        "hours": 70.38
+      },
+      {
+        "station": 4,
+        "tasks": 1006,
+        "hours": 34.49
+      },
+      {
+        "station": 5,
+        "tasks": 1413,
+        "hours": 49.66
+      },
+      {
+        "station": 6,
+        "tasks": 1549,
+        "hours": 55.6
+      },
+      {
+        "station": 7,
+        "tasks": 1689,
+        "hours": 65.42
+      },
+      {
+        "station": 8,
+        "tasks": 2211,
+        "hours": 79.45
+      },
+      {
+        "station": 9,
+        "tasks": 1164,
+        "hours": 40.24
+      },
+      {
+        "station": 10,
+        "tasks": 1207,
+        "hours": 42.06
+      }
+    ]
+  },
+  "submission_sha256": "37ebc1de6e818b10b72d86b9377f4b0f6441ce8289dac612c83472e920ec5553",
+  "v3": {
+    "tasks": 15276,
+    "covered": 9998,
+    "covered_known": 9998,
+    "normal": 15276,
+    "hard_errors": 0,
+    "soft_errors": 0,
+    "unresolved": 0,
+    "base_score": 36268.556666666664,
+    "penalty_factor": 1.0,
+    "final_score": 36268.556666666664,
+    "final_score_loose": 36268.556666666664,
+    "combined": 1.1031292706184996,
+    "n_targets": 10000,
+    "reasons": {},
+    "warnings": {
+      "noradId 不足 5 位（整数没有前导 0）": 1105,
+      "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 155
+    },
+    "clean": true,
+    "shrink": [
+      {
+        "shrink_s": 0.0,
+        "final_score": 36268.556666666664,
+        "hard": 0,
+        "soft": 0,
+        "combined": 1.1031292706184996
+      },
+      {
+        "shrink_s": 1.0,
+        "final_score": 36268.556666666664,
+        "hard": 0,
+        "soft": 0,
+        "combined": 1.1031292706184996
+      },
+      {
+        "shrink_s": 2.0,
+        "final_score": 36268.556666666664,
+        "hard": 0,
+        "soft": 0,
+        "combined": 1.1031292706184996
+      }
+    ],
+    "five_digit_only": {
+      "records_affected": 1260,
+      "final_score": 28617.48015735214,
+      "hard": 1260,
+      "covered": 9215,
+      "combined": 0.9367243223563326
+    }
+  },
+  "forecast_source": {
+    "kind": "skyfield-local-1s",
+    "official": false
+  }
+}

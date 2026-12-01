@@ -594,3 +594,66 @@ def test_end_s(start, days, end, fit):
     from obsplan.submission import fit_applies
     c = Config(start_utc=start, days=days)
     assert c.end_s == end and fit_applies(c) == fit
+
+
+# ---------------------------------------------------------------- 网页交付（整合 feat/product-experience 后的接口）
+
+def test_parse_json_strict():
+    from obsplan.submission import parse_json
+    assert parse_json(b'[{"a": 1}]') == [{"a": 1}]
+    for bad in (b'[{"a": 1, "a": 2}]', b'[NaN]', b'{"a": 1}'):
+        with pytest.raises(ValueError):
+            parse_json(bad)
+
+
+def test_judge_intervals_given_windows():
+    from obsplan.submission import judge_intervals
+    wins = np.array([[100.0, 400.0], [1000.0, 1100.0]])
+    assert judge_intervals(100, 300, wins) == (True, 0.0, 200.0)
+    ov, dev, eff = judge_intervals(97, 402, wins)                 # 两端各出去 3、2 秒：偏差两端相加
+    assert ov and dev == 5.0 and eff == 300.0
+    assert judge_intervals(500, 700, wins)[0] is False
+    ov, dev, eff = judge_intervals(100, 300, wins, shrink_s=2)
+    assert dev == 2.0 and eff == 198.0
+
+
+def test_records_roundtrip_and_strictness(c0, stub):
+    from obsplan.submission import json_bytes, parse_json, records, to_schedule
+    sch = Schedule(np.array([1, 0, 0]), np.array([1, 0, 2]), np.array([3600.0, 7200.0, 600.0]),
+                   np.array([180.0, 150.0, 200.0]))
+    rows = records(c0, stub, sch)
+    assert [r["siteCode"] for r in rows] == ["site_1", "site_1", "site_2"]
+    back = to_schedule(parse_json(json_bytes(rows)), c0, stub)
+    assert sorted(zip(back.station, back.target, back.start_s, back.dur_s)) == \
+        sorted(zip(sch.station, sch.target, sch.start_s, sch.dur_s))
+    with pytest.raises(ValueError):                              # 不是整秒：不静默取整
+        records(c0, stub, Schedule(np.array([0]), np.array([0]), np.array([0.5]), np.array([180.0])))
+    with pytest.raises(ValueError):                              # 排序不对
+        to_schedule(rows[::-1], c0, stub)
+    with pytest.raises(ValueError):                              # 未知编号
+        to_schedule([rec(nid=11111)], c0, stub)
+
+
+def test_web_report_with_given_forecasts(c0, stub):
+    """给定预报窗口（不用 Skyfield）：正常、正常（编号 1 位）、软错误（开始早于窗口 3 秒）。"""
+    from obsplan.submission import web_report
+    rows = [rec(), rec(nid=7, site="site_2"), rec(nid=25544, site="site_3")]
+    fc = [rec(a="2026-08-01T09:59:00Z", b="2026-08-01T10:10:00Z"),
+          rec(nid=7, site="site_2", a="2026-08-01T09:59:00Z", b="2026-08-01T10:10:00Z"),
+          rec(nid=25544, site="site_3", a="2026-08-01T10:00:03Z", b="2026-08-01T10:10:00Z")]
+    rep = web_report(c0, stub, rows, forecasts=fc)
+    assert [t["status"] for t in rep["tasks"]] == ["normal", "normal", "soft"]
+    assert rep["tasks"][2]["deviation_s"] == 3.0 and rep["tasks"][2]["effective_duration_s"] == 177.0
+    s = rep["summary"]
+    assert (s["covered"], s["hard_errors"], s["soft_errors"], s["unresolved"]) == (3, 0, 1, 0)
+    assert s["penalty_factor"] == pytest.approx(1 - 1 / 3) and not s["clean"]
+    assert [x["shrink_s"] for x in s["shrink"]] == [0.0, 1.0, 2.0]
+    assert s["five_digit_only"]["records_affected"] == 1 and s["five_digit_only"]["hard"] == 1
+    assert rep["forecast_source"]["kind"] == "provided-file" and rep["format_valid"]
+    with pytest.raises(ValueError):                              # 预报窗口里有认不出的编号
+        web_report(c0, stub, rows, forecasts=[rec(nid=11111)])
+
+
+def test_five_digit_only_marks_hard(c0, stub):
+    p = parse_records(c0, stub, [rec(), rec(nid=7)], five_digit_only=True)
+    assert p.hard[0] == [] and p.hard[1] and "5 位" in p.hard[1][0]
