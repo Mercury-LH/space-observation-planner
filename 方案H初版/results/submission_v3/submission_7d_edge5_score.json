@@ -1,0 +1,162 @@
+{
+ "input": "outputs/final_best/submission_7d_edge5.json",
+ "reports": [
+  {
+   "records": 15336,
+   "covered": 9998,
+   "covered_scoring": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333,
+   "factor_loose": 1.0,
+   "final_score_loose": 36359.74333333333,
+   "combined": 1.1046459139999556,
+   "shrink_s": 0.0,
+   "reasons": {},
+   "warnings": {
+    "noradId 不足 5 位（整数没有前导 0）": 1097,
+    "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 156
+   },
+   "cascade_48h": false,
+   "spec": "v3.0"
+  },
+  {
+   "records": 15336,
+   "covered": 9998,
+   "covered_scoring": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333,
+   "factor_loose": 1.0,
+   "final_score_loose": 36359.74333333333,
+   "combined": 1.1046459139999556,
+   "shrink_s": 1.0,
+   "reasons": {},
+   "warnings": {
+    "noradId 不足 5 位（整数没有前导 0）": 1097,
+    "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 156
+   },
+   "cascade_48h": false,
+   "spec": "v3.0"
+  },
+  {
+   "records": 15336,
+   "covered": 9998,
+   "covered_scoring": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333,
+   "factor_loose": 1.0,
+   "final_score_loose": 36359.74333333333,
+   "combined": 1.1046459139999556,
+   "shrink_s": 2.0,
+   "reasons": {},
+   "warnings": {
+    "noradId 不足 5 位（整数没有前导 0）": 1097,
+    "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 156
+   },
+   "cascade_48h": false,
+   "spec": "v3.0"
+  },
+  {
+   "records": 15336,
+   "covered": 9998,
+   "covered_scoring": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333,
+   "factor_loose": 1.0,
+   "final_score_loose": 36359.74333333333,
+   "combined": 1.1046459139999556,
+   "shrink_s": 3.0,
+   "reasons": {},
+   "warnings": {
+    "noradId 不足 5 位（整数没有前导 0）": 1097,
+    "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 156
+   },
+   "cascade_48h": false,
+   "spec": "v3.0"
+  },
+  {
+   "records": 15336,
+   "covered": 9998,
+   "covered_scoring": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333,
+   "factor_loose": 1.0,
+   "final_score_loose": 36359.74333333333,
+   "combined": 1.1046459139999556,
+   "shrink_s": 4.0,
+   "reasons": {},
+   "warnings": {
+    "noradId 不足 5 位（整数没有前导 0）": 1097,
+    "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 156
+   },
+   "cascade_48h": false,
+   "spec": "v3.0"
+  },
+  {
+   "records": 15336,
+   "covered": 9998,
+   "covered_scoring": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333,
+   "factor_loose": 1.0,
+   "final_score_loose": 36359.74333333333,
+   "combined": 1.1046459139999556,
+   "shrink_s": 5.0,
+   "reasons": {},
+   "warnings": {
+    "noradId 不足 5 位（整数没有前导 0）": 1097,
+    "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 156
+   },
+   "cascade_48h": false,
+   "spec": "v3.0"
+  },
+  {
+   "records": 15336,
+   "covered": 9998,
+   "covered_scoring": 9616,
+   "normal": 14627,
+   "soft": 1,
+   "hard": 708,
+   "valid_score": 34816.191666666666,
+   "factor": 0.9262687188019967,
+   "final_score": 32249.149248648086,
+   "factor_loose": 0.9290858171634326,
+   "final_score_loose": 32347.229885143694,
+   "combined": 1.0171773077082045,
+   "shrink_s": 6.0,
+   "reasons": {
+    "有效时长不足 120 秒": 708,
+    "偏差 1–5 秒": 1
+   },
+   "warnings": {
+    "noradId 不足 5 位（整数没有前导 0）": 1097,
+    "noradId 超过 5 位（Alpha-5 编号转成的数字，写法待主办方确认）": 156
+   },
+   "cascade_48h": false,
+   "spec": "v3.0"
+  }
+ ]
+}

@@ -1,0 +1,186 @@
+{
+ "submission": "submission_7d_edge5.json",
+ "window_shorter_by_s": [
+  {
+   "shrink_s": 0.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333
+  },
+  {
+   "shrink_s": 1.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333
+  },
+  {
+   "shrink_s": 2.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333
+  },
+  {
+   "shrink_s": 3.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333
+  },
+  {
+   "shrink_s": 4.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333
+  },
+  {
+   "shrink_s": 5.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 15336,
+   "soft": 0,
+   "hard": 0,
+   "valid_score": 36359.74333333333,
+   "factor": 1.0,
+   "final_score": 36359.74333333333
+  },
+  {
+   "shrink_s": 6.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 14627,
+   "soft": 1,
+   "hard": 708,
+   "valid_score": 34816.191666666666,
+   "factor": 0.9262687188019967,
+   "final_score": 32249.149248648086
+  },
+  {
+   "shrink_s": 7.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 13890,
+   "soft": 286,
+   "hard": 1160,
+   "valid_score": 33404.081666666665,
+   "factor": 0.8452648475120386,
+   "final_score": 28235.29599625468
+  },
+  {
+   "shrink_s": 8.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 13596,
+   "soft": 453,
+   "hard": 1287,
+   "valid_score": 32848.01666666667,
+   "factor": 0.8123989218328841,
+   "final_score": 26685.69332434861
+  },
+  {
+   "shrink_s": 10.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 12740,
+   "soft": 533,
+   "hard": 2063,
+   "valid_score": 31031.824999999997,
+   "factor": 0.7057023013263802,
+   "final_score": 21899.230316857498
+  },
+  {
+   "shrink_s": 15.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 11632,
+   "soft": 166,
+   "hard": 3538,
+   "valid_score": 27909.118333333332,
+   "factor": 0.5424336009882644,
+   "final_score": 15138.843557957589
+  },
+  {
+   "shrink_s": 20.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 10778,
+   "soft": 108,
+   "hard": 4450,
+   "valid_score": 25964.241666666665,
+   "factor": 0.39444665869536333,
+   "final_score": 10241.508370975598
+  },
+  {
+   "shrink_s": 30.0,
+   "records": 15336,
+   "covered": 9998,
+   "normal": 9321,
+   "soft": 71,
+   "hard": 5944,
+   "valid_score": 22734.421666666665,
+   "factor": 0.0829394724805611,
+   "final_score": 1885.580940183972
+  }
+ ],
+ "norad_rejected": [
+  {
+   "case": "6 位编号不被认",
+   "records_rejected": 156,
+   "records": 15336,
+   "covered": 9890,
+   "normal": 15180,
+   "soft": 0,
+   "hard": 156,
+   "valid_score": 36006.926666666666,
+   "factor": 0.98422649140546,
+   "final_score": 35438.97109942703
+  },
+  {
+   "case": "不足 5 位不被认",
+   "records_rejected": 1097,
+   "records": 15336,
+   "covered": 9323,
+   "normal": 14239,
+   "soft": 0,
+   "hard": 1097,
+   "valid_score": 33620.246666666666,
+   "factor": 0.8823340126568701,
+   "final_score": 29664.28714791376
+  },
+  {
+   "case": "两者都不被认",
+   "records_rejected": 1253,
+   "records": 15336,
+   "covered": 9215,
+   "normal": 14083,
+   "soft": 0,
+   "hard": 1253,
+   "valid_score": 33267.43,
+   "factor": 0.864026044492675,
+   "final_score": 28743.92595333695
+  }
+ ]
+}

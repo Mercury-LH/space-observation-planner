@@ -77,9 +77,16 @@ def point_ok(cfg: Config, ds: Dataset, target: np.ndarray, station: np.ndarray, 
 
 
 def probe_bounds(cfg: Config, ds: Dataset, st: np.ndarray, tg: np.ndarray, k0: np.ndarray, k1: np.ndarray):
-    """网格窗口 [k0, k1]（采样点）两端各按 1 秒向外探查最多 cell_s−1 秒，返回真实可见区间 [L, R]（秒）。"""
+    """网格窗口 [k0, k1]（采样点）两端各按 1 秒向外探查最多 cell_s−1 秒，返回真实可见区间 [L, R]（秒）。
+
+    R 不超过 cfg.end_s（规划期的起点落在规范 v3.0 的时间范围里时就是规范的截止时刻，默认规划期的最后 1 秒不能用）。
+    cfg.edge_margin_s = B > 0 时，返回的区间两端各往里收 B 秒（规划期的起点 0 和终点不收），
+    按秒精修、弹射链、补短窗口都从这里取边界，所以任务会离真实可见边界至少 B 秒。
+    这时网格窗口可能已经往里收了一格（visibility.get_windows），所以向外最多探查 2·cell_s−1 秒。"""
     cell = cfg.cell_s
-    d = np.arange(1, cell)
+    B = int(cfg.edge_margin_s)
+    reach = cell - 1 if B <= 0 else 2 * cell - 1
+    d = np.arange(1, reach + 1)
     horizon = cfg.n_cells * cell
     secs = np.concatenate([k0[:, None] * cell - d[None, :], k1[:, None] * cell + d[None, :]], axis=1).astype(np.float64)
     flat = secs.ravel()
@@ -89,10 +96,38 @@ def probe_bounds(cfg: Config, ds: Dataset, st: np.ndarray, tg: np.ndarray, k0: n
     if inside.any():
         ok[inside] = point_ok(cfg, ds, t_rep[inside], s_rep[inside], flat[inside])
     ok = ok.reshape(secs.shape)
-    nl, pad = cell - 1, np.zeros((len(k0), 1), bool)
+    nl, pad = reach, np.zeros((len(k0), 1), bool)
     ext_l = np.argmin(np.concatenate([ok[:, :nl], pad], axis=1), axis=1)    # 从边界向外连续可见的秒数
     ext_r = np.argmin(np.concatenate([ok[:, nl:], pad], axis=1), axis=1)
-    return (k0 * cell - ext_l).astype(np.int64), (k1 * cell + ext_r).astype(np.int64)
+    L, R = (k0 * cell - ext_l).astype(np.int64), (k1 * cell + ext_r).astype(np.int64)
+    return edge_margin(cfg, ds, st, tg, L, R, B)
+
+
+def edge_margin(cfg: Config, ds: Dataset, st: np.ndarray, tg: np.ndarray, L: np.ndarray, R: np.ndarray, B: int):
+    """不留余量的按秒可见区间 [L, R]（L 是第一秒、R 是最后一秒可见）两端各往里收 B 秒，再截到规划期的最后一秒。
+    贴着规划期起点 0 或终点 end（Config.end_s，规范截止 08-06 23:59:59）的一端是被规划期截断的，不是可见边界，
+    原本不收；但卫星如果在规划期外不到 B 秒就看不见了，这一端离真实边界其实不到 B 秒——这里逐秒查规划期外的
+    B 秒，不连续可见的照样按期外的真实边界收（L、R 为 −1 的是对不上窗口的任务，原样返回）。"""
+    end = cfg.end_s
+    L, R = np.asarray(L, np.int64), np.asarray(R, np.int64)
+    if B <= 0:
+        return L.copy(), np.minimum(R, end)
+    head, tail = np.nonzero(L == 0)[0], np.nonzero(R >= end)[0]
+    L2 = np.where(L > 0, L + B, L)
+    R2 = np.where((R >= 0) & (R < end), R - B, R)
+    d = np.arange(1, B + 1)
+    st, tg = np.asarray(st, np.int64), np.asarray(tg, np.int64)
+    for idx, secs in ((head, -d), (tail, end + d)):
+        if not len(idx):
+            continue
+        ok = point_ok(cfg, ds, np.repeat(tg[idx], B), np.repeat(st[idx], B),
+                      np.tile(secs, len(idx)).astype(np.float64)).reshape(len(idx), B)
+        m = np.argmin(np.concatenate([ok, np.zeros((len(idx), 1), bool)], axis=1), axis=1)  # 期外连续可见几秒（数到 B）
+        if secs[0] < 0:
+            L2[idx] = np.where(m >= B, 0, B - m)
+        else:
+            R2[idx] = np.where(m >= B, end, end + m - B)
+    return L2, np.minimum(R2, end)
 
 
 def true_bounds(pb: Problem, sch: Schedule) -> tuple[np.ndarray, np.ndarray]:
@@ -180,7 +215,10 @@ def near_windows(pb: Problem) -> dict:
     path = Path(cfg.cache_dir) / f"near_{cfg.scenario_key()}.npz"
     if path.exists():
         z = np.load(path)
-        return {k: z[k] for k in z.files}
+        out = {k: z[k] for k in z.files}
+        out["R"] = np.minimum(out["R"], cfg.end_s)                    # 旧缓存可能到规划期终点；截到最晚结束时刻
+        ok = out["R"] - out["L"] >= cfg.obs_min_s
+        return {k: v[ok] for k, v in out.items()}
     raw = Path(cfg.cache_dir) / f"short_{cfg.scenario_key()}.npz"     # get_windows 顺带算好的短窗口
     if raw.exists():
         z = np.load(raw)

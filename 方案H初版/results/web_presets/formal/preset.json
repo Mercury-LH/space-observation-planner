@@ -1,0 +1,14 @@
+{
+  "title": "正式提交文件",
+  "description": "7 天 10 站，留 5 秒边界余量；长跑优化 + 弹射链 + 打磨（破坏-重建，含定向拆解高优先级重复观测）得到的最好计划",
+  "source": "outputs/final_best/submission_7d_edge5.json",
+  "submission_sha256": "3d10c23b5ce25c01a020918460f8bdfeb20333668e7bd367e6dcb1ae5a8b7269",
+  "final_score": 36359.74333333333,
+  "covered": 9998,
+  "tasks": 15336,
+  "hard_errors": 0,
+  "soft_errors": 0,
+  "combined": 1.1046459139999556,
+  "legal": true,
+  "edge_margin_s": 5
+}
