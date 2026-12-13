@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { CaretDownIcon, PauseIcon, PlayIcon } from "@phosphor-icons/react";
+import { CaretDownIcon } from "@phosphor-icons/react";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { resolveOrbitQuality } from "./orbitQuality";
 import "./OrbitScene.css";
 
-const reduced = "(prefers-reduced-motion: reduce)";
 const qualityKey = "obsplan.orbit.quality";
 const sources = {
   2160: "/orbit/dawn-v2-2160.mp4",
@@ -23,7 +22,6 @@ function suggestedQuality() {
 }
 export function OrbitScene({ audio }) {
   const film = useRef(null);
-  const progress = useRef(null);
   const still = useRef(null);
   const [preference, setPreference] = useState(readQuality);
   const [automatic, setAutomatic] = useState(suggestedQuality);
@@ -49,36 +47,30 @@ export function OrbitScene({ audio }) {
       window.removeEventListener("resize", update);
     };
   }, []);
-  const [moving, setMoving] = useState(() =>
-    !window.matchMedia(reduced).matches && !navigator.connection?.saveData);
   const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    const motion = window.matchMedia(reduced);
-    const change = () => setMoving(!motion.matches && !navigator.connection?.saveData);
-    motion.addEventListener("change", change);
-    return () => motion.removeEventListener("change", change);
-  }, []);
 
   useEffect(() => {
     const element = film.current;
     let active = true;
     let timer;
-    const clearWait = () => clearTimeout(timer);
+    function clearPending() {
+      clearTimeout(timer);
+      document.removeEventListener("click", playWhenVisible, true);
+      document.removeEventListener("keydown", playWhenVisible, true);
+    }
     const onWait = () => {
-      clearWait();
-      if (!preference && quality > 648 && moving && !document.hidden)
+      clearTimeout(timer);
+      if (!preference && quality > 648 && !document.hidden)
         timer = setTimeout(() => setCeiling(quality === 2160 ? 1080 : 648), 4000);
     };
-    element.addEventListener("playing", clearWait);
+    element.addEventListener("playing", clearPending);
     element.addEventListener("waiting", onWait);
     function playWhenVisible() {
-      clearWait();
-      if (!moving || document.hidden || unavailable) {
+      clearPending();
+      if (document.hidden || unavailable) {
         element.pause();
         return;
       }
-      // Delay even assigning a source for reduced motion / data saver.
       if (element.getAttribute("src") !== sources[quality]) {
         const time = element.currentTime;
         // Keep the current frame over the poster during a quality change.
@@ -94,20 +86,24 @@ export function OrbitScene({ audio }) {
         onWait();
       }
       element.play().catch(error => {
-        if (active && error.name === "NotAllowedError") setMoving(false);
+        // Some browsers require a user gesture even for a muted background.
+        if (!active || document.hidden || error.name !== "NotAllowedError") return;
+        clearTimeout(timer);
+        document.addEventListener("click", playWhenVisible, true);
+        document.addEventListener("keydown", playWhenVisible, true);
       });
     }
     playWhenVisible();
     document.addEventListener("visibilitychange", playWhenVisible);
     return () => {
       active = false;
-      clearWait();
-      element.removeEventListener("playing", clearWait);
+      clearPending();
+      element.removeEventListener("playing", clearPending);
       element.removeEventListener("waiting", onWait);
       element.pause();
       document.removeEventListener("visibilitychange", playWhenVisible);
     };
-  }, [moving, unavailable, quality, preference]);
+  }, [unavailable, quality, preference]);
 
   useEffect(() => {
     if (!loaded || !still.current.width) return;
@@ -116,24 +112,16 @@ export function OrbitScene({ audio }) {
     return () => clearTimeout(expiry);
   }, [loaded]);
 
-  function updateProgress() {
-    const { currentTime, duration } = film.current;
-    if (progress.current && duration > 0) {
-      progress.current.toggleAttribute("data-reset", currentTime < .4);
-      progress.current.style.strokeDashoffset = 100 - currentTime * 100 / duration;
-    }
-  }
-  const action = moving ? "暂停轨道动画" : "播放轨道动画";
   return (
     <>
       <div className="orbit-scene" aria-hidden="true">
         <div className="orbit-frame">
           <img alt="" src={poster} fetchPriority="high" />
           <canvas ref={still} width="0" height="0" />
-          <video ref={film} muted loop playsInline disablePictureInPicture preload="none"
+          <video ref={film} autoPlay muted loop playsInline disablePictureInPicture
             data-ready={loaded && !unavailable} onPlaying={() => setLoaded(true)}
             onTransitionEnd={() => { if (loaded) still.current.width = 0; }}
-            onError={() => setCeiling(quality === 2160 ? 1080 : quality === 1080 ? 648 : 0)} onTimeUpdate={updateProgress} />
+            onError={() => setCeiling(quality === 2160 ? 1080 : quality === 1080 ? 648 : 0)} />
         </div>
       </div>
       <div className="orbit-tools" role="group" aria-label="首页视听设置">
@@ -147,14 +135,6 @@ export function OrbitScene({ audio }) {
             <option value="648">648p 流畅</option>
           </select>
         </label>
-        {!unavailable && <button type="button" className="orbit-play" aria-label={action}
-          title={action} onClick={() => setMoving(active => !active)}>
-          <svg className="orbit-progress" viewBox="0 0 36 36" aria-hidden="true">
-            <circle cx="18" cy="18" r="16.5" opacity=".27"/>
-            <circle ref={progress} cx="18" cy="18" r="16.5" pathLength="100" strokeDasharray="100" strokeDashoffset="100" />
-          </svg>
-          {moving ? <PauseIcon size={15} weight="fill" /> : <PlayIcon size={15} weight="fill"/>}
-        </button>}
         <SoundToggle audio={audio} />
         <FullscreenToggle showLabel />
       </div>

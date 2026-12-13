@@ -120,8 +120,6 @@
   transition: color .28s, filter .28s;
 }
 .orbit-tools button:is(:hover,:focus-visible) { color: #fff; filter: drop-shadow(0 0 8px #90d6ff96); }
-.orbit-progress { position: absolute; width: 35px; fill: none; stroke: currentColor; transform: rotate(-90deg); }
-.orbit-progress circle+circle { stroke-width: 1.65; stroke-linecap: round; }
 .sound-bars { display: flex; gap: 2.8px; align-items: center; }
 .sound-bars i {
   display: block; width: 2px; border-radius: 2px; background: currentColor;
@@ -134,8 +132,6 @@
 @keyframes waveform { from{transform:scaleY(.38)} to{transform:scaleY(.98)} }
 @media (prefers-reduced-motion:no-preference) {
   .orbit-sound[aria-checked=true]:is(:hover,:focus-visible) i { animation: waveform .53s var(--motion-ease) infinite alternate; }
-  .orbit-progress circle+circle { transition: stroke-dashoffset .26s linear; }
-  .orbit-progress circle[data-reset] { transition: none; }
 }
 .homepage:has(.workspace-drawer[open]:not([data-closing])) .orbit-tools { opacity: 0; }
 
