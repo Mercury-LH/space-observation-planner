@@ -1,8 +1,12 @@
 # 空间目标自主观测规划
 
-## 本机运行
+## 311 队观测规划网站
 
-如需自行选择站点、计算完整七天的计划，请从[本机运行指南](docs/local-planning.md)开始。指南包含一个十站单日示例，以及启动本机网页的方法。公开实现位于 [feature/web-integration 分支](https://github.com/Mercury-LH/space-observation-planner/tree/feature/web-integration)。决赛使用的校准版本和正式结果见决赛交付包。
+[在线体验](http://47.114.72.44:3389/) · [网站源码](https://github.com/Mercury-LH/space-observation-planner/tree/web-311) · [本地部署](https://github.com/Mercury-LH/space-observation-planner/blob/web-311/docs/local-planning.md) · [下载网站 ZIP](https://github.com/Mercury-LH/space-observation-planner/archive/refs/heads/web-311.zip)
+
+打开「配置与调整」，载入演示配置，保存规划配置后选择「前往运行」。点击「开始规划」，完成后选择「查看本次结果」。
+
+在线演示每次最多运行 2 站 × 1 天或 1 站 × 2 天。要使用全部 10 站、规划最长 7 天或接入自己的算法，请下载 **`web-311` 分支**。本页下方保留 `main` 分支的六天版本与历史实验。复核决赛成绩请使用决赛交付包。
 
 ## 六天版本与历史实验
 

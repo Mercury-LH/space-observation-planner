@@ -1,8 +1,20 @@
 # 本机运行观测规划
 
+## 311 队网站
+
+请先[下载网站 ZIP](https://github.com/Mercury-LH/space-observation-planner/archive/refs/heads/web-311.zip)，再按照 [web-311 分支的本地部署指南](https://github.com/Mercury-LH/space-observation-planner/blob/web-311/docs/local-planning.md)准备 uv 和 Node.js 22.12 以上版本。在解压后的 `方案H初版` 目录启动网页、API 和计算进程。
+
+```sh
+uv run --frozen --extra api python start_web.py
+```
+
+启动完成后打开 [本机网页](http://127.0.0.1:7311/)。使用当前网站只需这一个终端。
+
+## 旧版命令行与网页
+
 公开的 `feature/web-integration` 分支支持 2026 年 7 月 31 日至 8 月 6 日 UTC、最多 10 个站点的规划。它附带站址、轨道和优先级数据。决赛交付包另含校准后的可见窗口、环境因素和正式计划。复核决赛结果请使用交付包。
 
-## 用命令行运行全部 10 站
+### 用命令行运行全部 10 站
 
 准备 Git、uv 和 Python 3.12。在终端依次执行以下命令。
 
@@ -15,7 +27,7 @@ uv run --no-sync python -m obsplan plan --days 1 --mode fast --chain 0 --edge-ma
 
 这条命令计算 7 月 31 日当天的 10 个站点。生成的观测记录在 `outputs/local-demo/plan.csv`，四字段 JSON 在 `outputs/local-demo/plan.json`。将 `--days 1` 改为 `--days 7` 即可覆盖完整规划期，另选一个 `--out` 目录即可保留两次结果。
 
-## 用网页选择站点和日期
+### 用网页选择站点和日期
 
 以下命令适用于 macOS、Linux 或 Windows 的 WSL。网页需要 Node.js 22.12 或更高版本。完成上一步的依赖安装后，在 `方案H初版` 目录分别打开三个终端。
 
