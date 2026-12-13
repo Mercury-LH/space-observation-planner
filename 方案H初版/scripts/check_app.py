@@ -32,15 +32,19 @@ def main() -> int:
     t0 = time.time()
     at = AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=900).run()
     assert not at.exception, at.exception
-    sb = at.sidebar
-    sb.date_input[0].set_value(Config().start_dt.date())   # 默认规划开始（规范 v3.0：7/31）
-    sb.number_input[0].set_value(DAYS)              # 规划天数
-    sb.number_input[1].set_value(ELEV_MIN)          # 最低仰角
-    sb.slider[2].set_value(0.05)                    # 演示模式：目标比例
-    sb.multiselect[0].set_value([1, 2])             # 演示模式：站点
-    sb.button[0].click()
-    at.run()
+    # 默认的快速体验固定目标和站点，切换范围后才显示这两个控件。
+    scope = "自定义范围"
+    at.radio(key="plan_scope").set_value(scope).run()
     assert not at.exception, at.exception
+    at.date_input(key=f"start_{scope}").set_value(Config().start_dt.date())
+    at.number_input(key=f"days_{scope}").set_value(DAYS)
+    at.number_input(key="elev_min").set_value(ELEV_MIN)
+    at.slider(key="target_frac").set_value(0.05)
+    at.multiselect(key="plan_stations").set_value([1, 2])
+    at.button(key="run_planning").click().run()
+    assert not at.exception, at.exception
+    assert not at.error, [item.value for item in at.error]
+    assert "selected" in at.session_state, "尚未生成新的规划结果"
     assert (ROOT / "cache" / f"windows_{key}.npz").exists(), "界面没有算出可见窗口"
     assert len(at.tabs) >= 9, "结果页没有显示"
     print(f"界面检查通过：现算可见窗口并完成一次演示规划，结果页 {len(at.tabs)} 个标签，用时 {time.time() - t0:.0f} 秒")
