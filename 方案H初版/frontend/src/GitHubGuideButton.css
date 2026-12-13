@@ -1,0 +1,43 @@
+/* From Uiverse.io by aguerquin - https://uiverse.io/aguerquin/pretty-bat-39
+   MIT License, Copyright (c) aguerquin (Alexis Guerquin) */
+.github-guide {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  height: fit-content;
+  margin-block: .65rem .25rem;
+  border: 3px solid #fff;
+  text-decoration: none;
+  cursor: pointer;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+.github-guide__icon { background: #fff; padding: 10px 10px 5px; }
+.github-guide__icon svg { width: 25px; height: 25px; }
+.github-guide__cube {
+  position: relative;
+  width: 200px;
+  min-width: 0;
+  height: 20px;
+  transform-style: preserve-3d;
+  transition: transform .4s;
+}
+.github-guide:is(:hover, :focus-visible) { border-color: #356983; }
+.github-guide:is(:hover, :focus-visible) .github-guide__cube { transform: rotateX(90deg); }
+.github-guide__face {
+  position: absolute;
+  height: 47px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .8em;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  font-weight: bold;
+  color: #fff;
+}
+.github-guide__face--top { background: #356983; transform: rotateX(-90deg) translate3d(0, 13.5px, 2em); }
+.github-guide__face--front { background: #132942; transform: translate3d(0, 0, 1em); }
+@media (prefers-reduced-motion: reduce) {
+  .github-guide__cube { transition: none; }
+}

@@ -10,7 +10,11 @@ export function captureWorkspacePill(button) {
   if (!box.width || !box.height) return null;
   const css = getComputedStyle(label);
   const scale = box.height / label.offsetHeight;
+  const text = label.querySelector(".entry-title")?.getBoundingClientRect() ?? box;
+  const icon = label.querySelector(".entry-icon")?.getBoundingClientRect() ?? text;
+  const offset = rect => rect.left + rect.width / 2 - box.left - box.width / 2;
   return {
+    textX: offset(text), iconX: offset(icon), iconWidth: icon.width,
     button, label, box, background: css.backgroundColor, shadow: css.boxShadow,
     textColor: css.color, fontFamily: css.fontFamily, fontWeight: css.fontWeight,
     fontSize: parseFloat(css.fontSize) * scale, spacing: parseFloat(css.letterSpacing) * scale || 0,
@@ -23,7 +27,7 @@ function flightPath(source, target, reduced) {
   const dx = target.x - source.x;
   const dy = target.y - source.y;
   // Sample a shallow quadratic arc; the animation timing sets the travel speed.
-  const lift = reduced ? 0 : Math.min(55, Math.abs(dy) * .17);
+  const lift = reduced ? 0 : Math.min(74, Math.abs(dy) * .21);
   return Array.from({ length: 33 }, (_, index) => {
     const p = index / 32;
     return { transform: place(source.x + dx * p, source.y + dy * p - 4 * lift * p * (1 - p)) };
@@ -76,7 +80,7 @@ export function RunLaunchBadge({ ref, origin, page, title, href }) {
     const travel = actor.animate(flightPath(from, to, reduced), {
       duration, fill: "both", easing: reduced ? "ease-in-out" : css.getPropertyValue("--drawer-settle").trim(),
     });
-    const formTiming = { duration, easing: reduced ? "ease-in-out" : "cubic-bezier(.32,.08,.18,1)", fill: "both" };
+    const formTiming = { duration, easing: reduced ? "ease-in-out" : "cubic-bezier(.28,.11,.26,1)", fill: "both" };
     // The shell itself tightens into an ellipse, matching the tilt and radii of the final orbit.
     const orbitWidth = size * 97 / 120;
     const orbitHeight = size * 72.8 / 120;
@@ -86,6 +90,7 @@ export function RunLaunchBadge({ ref, origin, page, title, href }) {
       transform: `translate(-50%, -50%) rotate(${angle}deg)`,
       backgroundColor: bg, borderColor: stroke, boxShadow: shadow,
     });
+    const startScale = source.iconWidth * 2.2 / size;
     const animations = [travel,
       shell.animate([
         { ...shellShape(0, 0, source.background, "transparent", source.shadow), offset: 0 },
@@ -94,14 +99,20 @@ export function RunLaunchBadge({ ref, origin, page, title, href }) {
         { ...shellShape(1, -26, "transparent", "transparent"), offset: 1 },
       ], formTiming),
       word.animate([
-        { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+        { transform: `translate(calc(-50% + ${source.textX}px), -50%) scale(1)`, opacity: 1 },
         { transform: "translate(-50%, -50%) scale(.74, .91)", opacity: .85, offset: .22 },
         { transform: "translate(-50%, -50%) scale(.20, .65)", opacity: 0, offset: .52 },
         { transform: "translate(-50%, -50%) scale(.20, .65)", opacity: 0 },
       ], formTiming),
+      layer.querySelector(".run-flight__symbol").animate([
+        { transform: `translate(calc(-50% + ${source.iconX}px), -50%) scale(${startScale})` },
+        { transform: `translate(calc(-50% + ${source.iconX * .71}px), -50%) scale(${startScale})`, offset: .21 },
+        { transform: "translate(-50%, -50%) scale(.48)", offset: .52 },
+        { transform: "translate(-50%, -50%) scale(1)" },
+      ], formTiming),
       layer.querySelector(".run-orbit-mark__glyph").animate([
-        { opacity: 0, transform: "scale(.45)" }, { opacity: 0, transform: "scale(.5)", offset: .25 },
-        { opacity: 1, transform: "scale(1)", offset: .70 }, { opacity: 1, transform: "scale(1)" },
+        { stroke: source.textColor }, { stroke: source.textColor, offset: .33 },
+        { stroke: "#f1f7fa", offset: .73 }, { stroke: "#f1f7fa" },
       ], formTiming),
       layer.querySelector(".run-orbit-mark__track").animate([
         { opacity: 0 }, { opacity: 0, offset: .42 }, { opacity: 1 },
@@ -125,7 +136,7 @@ export function RunLaunchBadge({ ref, origin, page, title, href }) {
         flight = prepare(captureWorkspacePill(origin?.button));
         if (!flight) return;
         // From a settled dock, ease back along the same path without lingering in the sky.
-        flight.travel.effect.updateTiming({ easing: "cubic-bezier(.45,0,.6,1)" });
+        flight.travel.effect.updateTiming({ easing: "cubic-bezier(.64,0,.6,1)" });
         for (const animation of flight.animations) animation.currentTime = flight.duration;
       }
       flight.returning = true;

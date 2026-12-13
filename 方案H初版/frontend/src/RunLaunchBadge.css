@@ -4,10 +4,10 @@
   position: absolute;
   z-index: 2;
   left: calc(-.53 * var(--sky-width));
-  top: max(112px, 24.6dvh);
+  top: max(106px, 23dvh);
   transform: translate(-50%, -50%);
   display: grid;
-  width: clamp(48px, min(16vw, .74 * var(--sky-width), 30dvh), 240px);
+  width: clamp(48px, min(15vw, .73 * var(--sky-width), 26dvh), 240px);
   aspect-ratio: 1;
   place-items: center;
   border-radius: 50%;
@@ -67,4 +67,17 @@ a.run-launch-slot:hover { background: rgb(173 210 232 / 7%); }
 .run-flight__symbol .run-orbit-mark__glyph {
   transform-origin: center;
   transform-box: fill-box;
+}
+
+/* Page changes leave the orbit in the same position while its symbol settles. */
+@media (prefers-reduced-motion: no-preference) {
+  .run-launch-slot .run-orbit-mark__glyph {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: orbit-symbol-in var(--motion-enter) var(--motion-settle);
+  }
+}
+@keyframes orbit-symbol-in {
+  from { opacity: 0; scale: .76; rotate: -8deg; }
+  to { opacity: 1; scale: 1; rotate: 0deg; }
 }

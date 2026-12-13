@@ -1,0 +1,124 @@
+:root {
+  --motion-enter: 360ms;
+  --motion-exit: 220ms;
+  --motion-change: 320ms;
+  --motion-settle: cubic-bezier(.22, .78, .24, 1.04);
+  --motion-out: cubic-bezier(.4, 0, .65, 1);
+  --motion-ease: cubic-bezier(.2, .7, .25, 1);
+  --motion-offset: 8px;
+  --motion-scale: .96;
+}
+
+/* Anchor the menu to its trigger and let CSS reverse a transition mid-flight. */
+.motion-popover {
+  visibility: hidden;
+  opacity: 0;
+  transform-origin: var(--motion-origin, 20px 0);
+  transform: translateY(calc(-1 * var(--motion-offset))) scale(var(--motion-scale));
+  pointer-events: none;
+  transition: transform var(--motion-exit) var(--motion-out), opacity var(--motion-exit) ease,
+    visibility 0s linear var(--motion-exit);
+}
+.motion-popover[data-open="true"] {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition: transform var(--motion-enter) var(--motion-settle), opacity var(--motion-change) ease, visibility 0s;
+}
+
+.motion-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows var(--motion-exit) var(--motion-ease), opacity var(--motion-exit) ease,
+    visibility 0s linear var(--motion-exit);
+}
+.motion-reveal[data-open="true"] {
+  visibility: visible;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--motion-enter) var(--motion-ease), opacity var(--motion-change) ease, visibility 0s;
+}
+.motion-reveal__clip { min-height: 0; overflow: hidden; }
+
+/* Dialogs stay in the native top layer until their exit and backdrop finish. */
+dialog.motion-dialog[open] {
+  opacity: 1;
+  transform: none;
+  transition: transform var(--motion-enter) var(--motion-settle), opacity var(--motion-enter) var(--motion-ease);
+}
+dialog.motion-dialog[open][data-closing] {
+  opacity: 0;
+  transform: translateY(var(--motion-offset)) scale(var(--motion-scale));
+  transition-duration: var(--motion-exit);
+  transition-timing-function: var(--motion-out);
+  pointer-events: none;
+}
+dialog.motion-dialog::backdrop { opacity: 1; transition: opacity var(--motion-exit) ease; }
+dialog.motion-dialog[data-closing]::backdrop { opacity: 0; }
+@starting-style {
+  dialog.motion-dialog[open] { opacity: 0; transform: translateY(var(--motion-offset)) scale(var(--motion-scale)); }
+  dialog.motion-dialog[open]::backdrop { opacity: 0; }
+}
+.motion-content { animation: interface-content-in var(--motion-change) var(--motion-ease); }
+@keyframes interface-content-in {
+  from { opacity: 0; transform: translateY(var(--motion-offset)); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-enter: 100ms;
+    --motion-exit: 80ms;
+    --motion-change: 100ms;
+    --motion-offset: 0px;
+    --motion-scale: 1;
+  }
+  .motion-reveal, .motion-reveal[data-open="true"] { transition: opacity var(--motion-change) ease; }
+}
+
+/* Browsers with customizable selects can animate the picker in the top layer. */
+@supports (appearance: base-select) and (transition-behavior: allow-discrete) {
+  .workspace-drawer select,
+  dialog.workspace-drawer .planning-window__control select,
+  .algo-showcase select,
+  .workspace-drawer select::picker(select),
+  .algo-showcase select::picker(select) { appearance: base-select; }
+  .planning-window__control select::picker-icon { display: none; }
+
+  .workspace-drawer select::picker(select),
+  .algo-showcase select::picker(select) {
+    margin-block: 4px;
+    max-height: min(21rem, 50dvh);
+    padding: 4px;
+    border: 1px solid #476074;
+    border-radius: 9px;
+    background: #101e2c;
+    color: #edf4f9;
+    font: 15px/1.5 system-ui, sans-serif;
+    box-shadow: 0 10px 28px #0005;
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--motion-offset)));
+    transition: opacity var(--motion-exit) ease, transform var(--motion-exit) var(--motion-ease),
+      display var(--motion-exit) allow-discrete, overlay var(--motion-exit) allow-discrete;
+  }
+  .workspace-drawer select:open::picker(select),
+  .algo-showcase select:open::picker(select) {
+    opacity: 1;
+    transform: none;
+    transition-duration: var(--motion-change);
+  }
+  @starting-style {
+    .workspace-drawer select:open::picker(select),
+    .algo-showcase select:open::picker(select) { opacity: 0; transform: translateY(calc(-1 * var(--motion-offset))); }
+  }
+  :is(.workspace-drawer, .algo-showcase) select option {
+    padding: .35rem .6rem;
+    border-radius: 5px;
+    font: 15px/1.5 system-ui, sans-serif;
+    background: transparent;
+    color: inherit;
+  }
+  :is(.workspace-drawer, .algo-showcase) select option:is(:hover, :focus-visible) { background: #294359; }
+}

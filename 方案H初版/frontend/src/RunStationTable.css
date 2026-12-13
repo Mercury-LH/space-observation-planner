@@ -1,80 +1,75 @@
-.run-site-list {
-  color: var(--ws-text);
-  min-width: 0;
-  margin-top: clamp(24px, min(4.1cqi, 4.4dvh), 52px);
+.run-site-list { min-width: 0; --map-size: min(100%, max(390px,56dvh)); }
+.run-site-list header, .run-site-list h4, .site-readout, .site-readout strong {
+  display: flex; align-items: center;
 }
-
-.run-site-list h4 {
-  display: flex;
-  align-items: baseline;
-  gap: .46em;
-  margin: 0 0 .55em;
-  font-size: clamp(20px, min(3.15cqi, 2.95dvh), 34px);
-  line-height: 1.3;
-  font-weight: 650;
+.run-site-list header { justify-content: space-between; gap: .75rem; }
+.run-site-list h4 { margin: 0; gap: .52em; font-size: var(--ws-section); }
+.run-site-list h4 span { font-size: .82em; color: var(--ws-accent); font-weight: 500; }
+.site-geography { padding: .5em 0; }
+.site-atlas {
+  position: relative; width: var(--map-size); aspect-ratio: 360 / 154;
+  margin: 0 auto; background: radial-gradient(ellipse at 60% 48%, #539ff01c, transparent 70%);
 }
-
-.run-site-list h4 span {
-  color: var(--ws-muted);
-  font-size: .75em;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.run-site-list table {
-  table-layout: fixed;
-  width: 100%;
-  border-collapse: collapse;
-  border-block: 1px solid var(--ws-border);
-  color: inherit;
-  font-size: clamp(14px, min(2.35cqi, 2.2dvh), 25px);
-  font-variant-numeric: tabular-nums lining-nums;
-  line-height: 1.45;
-}
-
-.run-site-list td,
-.run-site-list th {
-  border: 0;
-  padding: clamp(10px, min(1.65cqi, 1.55dvh), 18px) .55em;
+.site-atlas > svg { display: block; width: 100%; }
+.site-atlas button {
+  position: absolute; transform: translate(-50%, -50%);
+  display: grid; place-items: center; padding: 0;
+  border: none; border-radius: 50%; width: 25px; aspect-ratio: 1;
   background: transparent;
-  color: inherit;
-  font-weight: 400;
-  text-align: left;
 }
+.site-atlas button span {
+  position: relative; width: 7px; height: 7px; border-radius: 50%;
+  color: #b7e5ff; background: white; box-shadow: 0 0 0 2px #0e2d4d, 0 0 9px 3px #69caffad;
+  transition: background-color .28s, transform .38s var(--motion-settle), box-shadow .28s;
+}
+.site-atlas button span::after, .site-atlas button span::before {
+  content: ""; position: absolute; inset: -4px; border-radius: 100%;
+  border: .8px solid currentColor; opacity: .7;
+}
+.site-atlas button span::before { opacity: 0; }
+.site-atlas button[data-active=true] span {
+  color: var(--ws-honey); background: #ffe3b6; box-shadow: 0 0 0 2px #123052, 0 0 10px 4px #ffba6478;
+  transform: scale(1.32);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .site-atlas button[data-active=true] span::before { animation: locate-site 2.45s ease-out infinite; }
+}
+@keyframes locate-site { 0% { opacity: 1; transform: scale(.74); } 94%,100% { opacity: 0; transform: scale(2.45); } }
+.site-readout {
+  justify-content: center; flex-wrap: wrap; gap: .4em 1.4em;
+  font: 450 clamp(13px,1.42cqi,16px)/1.5 var(--ws-figures); color: var(--ws-muted);
+  font-variant-numeric: tabular-nums; margin-top: 12px;
+}
+.site-readout strong { gap: .45em; font-family: var(--ws-sans); font-weight: 550; color: var(--ws-text); }
+.site-readout svg { color: var(--ws-honey); font-size: 1.3em; }
+.site-table { max-height: max(215px,28dvh); overflow: auto; margin: 6px 0; scrollbar-width: thin; }
+.site-table table {
+  font-size: clamp(13px,1.5cqi,16px); font-variant-numeric: tabular-nums; line-height: 1.55;
+}
+.site-table :is(td,th) { color: inherit; background: none; padding: .56em .2em; text-align: right; }
+.site-table tr > :first-child { text-align: left; }
+.site-table thead th { position: sticky; top: 0; background: #0c2036; color: var(--ws-muted); }
+@container workspace-drawer (max-width:400px) {
+  .site-readout { font-size: 12px; gap: .3em .85em; }
+  .site-table table { font-size: 12px; }
+  .site-atlas button span { width: 5px; height: 5px; }
+}
+:is(.site-table,.plan-results) tbody tr { transition: background-color var(--motion-change) ease; }
+:is(.site-table,.plan-results) tbody tr:hover { background-color: #99c7e30e; }
 
-.run-site-list thead th {
-  color: var(--ws-muted);
-  padding-block: .55em;
-  font-size: .9em;
-  font-weight: 500;
-}
-.run-site-list th:first-child { width: 31%; }
-.run-site-list th:last-child { width: 19%; }
-.run-site-list tbody tr { border-top: 1px solid rgb(202 210 212 / 20%); }
-
-.run-site-list__name {
-  display: inline-flex;
-  align-items: center;
-  gap: .55em;
-  vertical-align: middle;
-}
-
-.run-site-list__name img {
-  width: 1.33em;
-  height: 1.33em;
-  object-fit: contain;
-  opacity: .88;
-}
-
-@container workspace-drawer (max-width: 540px) {
-  .run-site-list td, .run-site-list th { padding-inline: .22em; }
-  .run-site-list th:first-child { width: 30%; }
-  .run-site-list__name { gap: .34em; }
-  .run-site-list__name img { width: 1.15em; height: 1.15em; }
-}
-
-@container workspace-drawer (max-width: 380px) {
-  .run-site-list table { font-size: 13px; }
-  .run-site-list td, .run-site-list th { padding-inline: .12em; }
-  .run-site-list th:first-child { padding-inline-start: 0; }
-}
+.site-table thead th { z-index:1; }
+.site-table tbody th { padding-block:0; }
+.site-table tbody th button { background:none; color:var(--ws-accent); display:inline-flex; align-items:center;
+  gap:6px; padding:0; border:none; min-height:38px; white-space:nowrap; }
+.site-table tbody th button:hover { color:#fff; }
+.site-table tbody tr[data-current=true] { background:#90c7ff10; }
+.site-table tbody [data-current=true] button { color:var(--ws-honey); }
+.altitude-bar { width:clamp(20px,5cqi,72px); display:inline-block; height:3px; margin-right:12px;
+  background:#789cc545; vertical-align:middle; border-radius:2px; }
+.altitude-bar::before { content:""; display:block; width:calc(100% * var(--alt)); height:100%; background:#a1d6fc; }
+.site-table tbody td:last-child { white-space:nowrap; }
+.site-table td:last-child { padding-left:1.55em; }
+.site-table tbody td:last-child .altitude-bar { float:left; margin-top:.6em; }
+@container workspace-drawer (max-width:535px) { .site-table td:last-child { padding-left:.2em; } }
+@container workspace-drawer (max-width:535px) { .altitude-bar { display:none; } }
+@container workspace-drawer (max-width:340px) { .site-table tbody th svg { display:none; } }

@@ -13,7 +13,7 @@
 }
 body {
   margin: 0;
-  min-width: 360px;
+  min-width: 320px;
   -webkit-font-smoothing: antialiased;
 }
 button,
@@ -51,106 +51,6 @@ input:focus-visible,
 select:focus-visible {
   outline: 2px solid #b5d4ff;
   outline-offset: 5px;
-}
-.homepage {
-  position: relative;
-  isolation: isolate;
-  --desktop-scene-height: max(480px, 100svh);
-  min-height: var(--desktop-scene-height);
-  height: 100svh;
-  overflow: hidden;
-  background: #06101c;
-}
-.scene {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  overflow: hidden;
-  pointer-events: none;
-}
-.scene-plane {
-  position: absolute;
-  width: max(100vw, calc(var(--desktop-scene-height) * 1672 / 941));
-  height: max(var(--desktop-scene-height), calc(100vw * 941 / 1672));
-  left: 16%;
-  top: 50%;
-  transform: translate(-16%, -50%);
-}
-/* A wide browser must not enlarge the photograph beyond its available height.
-   Keep the dish, mount and moving landscape together, and blend the remaining
-   width into the existing night sky instead of cropping the pedestal. */
-@media (min-width: 801px) and (min-aspect-ratio: 1672 / 941) {
-  .scene-plane {
-    width: calc(var(--desktop-scene-height) * 1672 / 941);
-    height: var(--desktop-scene-height);
-    left: 0;
-    top: auto;
-    bottom: 0;
-    transform: none;
-    mask-image: linear-gradient(to right, #000 78%, transparent 100%);
-  }
-}
-.landscape {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-}
-.landscape-motion,
-.landscape-motion > canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.mobile-sky-motion {
-  display: none;
-}
-@media (max-width: 800px) {
-  .mobile-sky-motion:not([hidden]) {
-    display: block;
-    position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
-  }
-}
-.topbar {
-  height: 95px;
-  display: flex;
-  align-items: center;
-  gap: 26px;
-  padding: 0 4%;
-  position: relative;
-  z-index: 5;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.4;
-  letter-spacing: 1px;
-  white-space: nowrap;
-}
-.navigation {
-  position: relative;
-  display: flex;
-  gap: 19px;
-  padding-inline-start: 22px;
-  align-items: center;
-}
-.navigation::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0;
-  top: 50%;
-  height: 22px;
-  width: 1px;
-  background: rgb(185 205 229 / 31%);
-  transform: translateY(-50%);
 }
 .nav-item {
   position: relative;
@@ -205,12 +105,6 @@ select:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .nav-button { --nav-travel: 1.5px; }
 }
-.header-actions {
-  margin-left: auto;
-  display: flex;
-  gap: 24px;
-  align-items: center;
-}
 .icon-button {
   border: 0;
   border-radius: 7px;
@@ -225,132 +119,6 @@ select:focus-visible {
 .icon-button:hover {
   color: #fff;
   background: rgba(160, 188, 225, 0.1);
-}
-.hero-content {
-  --dial-height: clamp(270px, min(54.5svh, 37.4vw), 588px);
-  position: absolute;
-  left: 57%;
-  top: 30.24%;
-  width: clamp(302px, 32vw, 440px);
-  height: var(--dial-height);
-}
-.observatory-network {
-  position: absolute;
-  bottom: calc(100% + clamp(8px, 1.15svh, 18px));
-  right: clamp(-8vw, calc(100% - 35vw), 0px);
-  width: min(39vw, 660px);
-  height: clamp(70px, calc(30.24svh - 58px), 310px);
-  pointer-events: none;
-  user-select: none;
-}
-.observatory-network::before,
-.observatory-network svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.observatory-network::before {
-  content: "";
-  background: linear-gradient(100deg, #608097 0%, #7594aa 46%, #91b3c7 82%, #9bbacd 100%);
-  mask: url("/assets/observatory-network.webp") right bottom / contain no-repeat;
-}
-.observatory-network .network-route-edge {
-  stroke: #102235;
-  stroke-opacity: .8;
-  stroke-width: clamp(2px, .24vw, 3.1px);
-}
-.observatory-network .network-route {
-  stroke: #8baec7;
-  stroke-width: clamp(.85px, .115vw, 1.5px);
-}
-.eyebrow {
-  font-size: 10px;
-  letter-spacing: 3.4px;
-  font-weight: 500;
-  margin: 0 0 23px;
-  color: #a0b5ce;
-}
-.hero-content h1 {
-  font-size: clamp(38px, 3.45vw, 58px);
-  font-weight: 450;
-  line-height: 1.35;
-  letter-spacing: -1.5px;
-  margin: 0 0 20px;
-  color: #f2f5fa;
-}
-.heading-dot {
-  color: #9cb5d0;
-}
-.intro {
-  font-size: 14px;
-  color: #a7b7cc;
-  line-height: 1.95;
-  letter-spacing: 0.25px;
-  margin: 0 0 31px;
-}
-.page-footer {
-  position: absolute;
-  bottom: 26px;
-  left: 4%;
-  right: 4%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  color: #9aaabd;
-  font-size: 10px;
-  letter-spacing: 1px;
-}
-.page-footer > span:last-child {
-  font-size: 8px;
-  letter-spacing: 2.5px;
-  color: #7c8ba0;
-}
-.dropdown {
-  position: absolute;
-  top: calc(100% + 9px);
-  left: 0;
-  width: 270px;
-  background: rgba(14, 25, 40, 0.97);
-  backdrop-filter: blur(20px);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px;
-  box-shadow: 0 18px 60px #0006;
-}
-.dropdown > p {
-  font-size: 10px;
-  letter-spacing: 1px;
-  color: #869bb7;
-  margin: 7px 10px 10px;
-}
-.dropdown button {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  width: 100%;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-  text-align: left;
-  padding: 11px 10px;
-  font-size: 13px;
-}
-.dropdown button:hover {
-  background: #1f3249;
-}
-.dropdown button > span {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.dropdown small {
-  color: var(--muted);
-  font-size: 10px;
-}
-.menu-rule {
-  border-top: 1px solid var(--line);
-  margin: 7px 0;
 }
 .skip-link {
   position: fixed;
@@ -411,7 +179,7 @@ select:focus-visible {
   color: #b7c6d9;
   margin-bottom: 20px;
 }
-.dialog input:not([type="checkbox"]):not([type="file"]),
+.dialog :where(input:not([type="checkbox"]):not([type="file"]):not([type="radio"])),
 .dialog select {
   width: 100%;
   min-height: 42px;
@@ -691,130 +459,7 @@ td {
   font-size: 12px;
   color: #f2b8b8;
 }
-.help-content p {
-  font-size: 13px;
-  line-height: 1.9;
-  color: #b8c8de;
-}
-.help-content strong {
-  font-weight: 500;
-  color: #edf3fc;
-}
-@media (min-width: 1600px) {
-  .intro {
-    font-size: 15px;
-    margin-bottom: 38px;
-  }
-  .topbar {
-    height: 110px;
-  }
-}
-@media (max-height: 790px) and (min-width: 801px) {
-  .topbar {
-    height: 80px;
-  }
-  .hero-content h1 {
-    font-size: 43px;
-    margin-bottom: 15px;
-  }
-  .eyebrow {
-    margin-bottom: 16px;
-  }
-  .intro {
-    margin-bottom: 23px;
-  }
-}
-@media (max-width: 1100px) and (min-width: 801px) {
-  .topbar {
-    gap: 24px;
-    padding: 0 30px;
-  }
-  .header-actions {
-    gap: 7px;
-  }
-  .hero-content h1 {
-    font-size: 39px;
-  }
-}
 @media (max-width: 800px) {
-  .homepage {
-    --mobile-landscape-height: max(400px, 67svh, calc(100vw * 941 / 1672));
-    min-height: 620px;
-    height: 100svh;
-  }
-  .topbar {
-    height: 112px;
-    padding: 22px 23px;
-    align-items: flex-start;
-    gap: 0;
-    flex-wrap: wrap;
-  }
-  .brand {
-    font-size: 21px;
-    gap: 9px;
-  }
-  .navigation {
-    order: 3;
-    width: 100%;
-    gap: 16px;
-    padding-inline-start: 0;
-    margin-top: 14px;
-  }
-  .navigation::before { display: none; }
-  .nav-button {
-    font-size: 16px;
-  }
-  .header-actions {
-    gap: 12px;
-  }
-  .help-button {
-    height: 26px;
-    width: 26px;
-  }
-  .hero-content {
-    --dial-height: clamp(206px, 36svh, 332px);
-    left: 50%;
-    top: clamp(150px, 24svh, 235px);
-    width: min(87%, 360px);
-    transform: translateX(-50%);
-  }
-  .observatory-network {
-    right: 0;
-    bottom: calc(100% + 10px);
-    width: min(52vw, 250px);
-    height: clamp(28px, calc(24svh - 120px), 104px);
-  }
-  .eyebrow {
-    font-size: 9px;
-    letter-spacing: 2.8px;
-    margin-bottom: 18px;
-  }
-  .hero-content h1 {
-    font-size: 38px;
-    line-height: 1.35;
-    margin-bottom: 15px;
-    letter-spacing: -1px;
-  }
-  .intro {
-    font-size: 12px;
-    line-height: 1.9;
-    margin-bottom: 24px;
-  }
-  .desktop-break {
-    display: none;
-  }
-  .page-footer {
-    left: 25px;
-    right: 25px;
-    bottom: 23px;
-    font-size: 9px;
-  }
-  .page-footer > span:last-child {
-    display: none;
-  }
-  .dropdown {
-    width: 260px;
-  }
   .dialog {
     max-height: calc(100svh - 30px);
     width: calc(100vw - 24px);
@@ -855,13 +500,6 @@ td {
   }
 }
 
-@media (max-width: 800px) and (max-height: 700px) {
-  .observatory-network {
-    bottom: 100%;
-    height: 52px;
-  }
-}
-
 .plain-button {
   padding: 0;
   border: 0;
@@ -889,36 +527,3 @@ td {
   margin: 0;
   color: #e0eaf6;
 }
-@media (max-width: 800px) {
-  .scene {
-    /* Keep the upper crop entirely sky through the foreground's feathered edge. */
-    --mobile-sky-scale: 1.28;
-    background-image: url("/assets/radio-observatory.webp");
-    background-size: auto calc(100% * var(--mobile-sky-scale));
-    background-position: 25% top;
-  }
-  .scene-plane {
-    /* Show the foreground down to the grass roots in the first screen. */
-    width: calc(var(--mobile-landscape-height) * 1672 / 941);
-    height: var(--mobile-landscape-height);
-    /* Put the full dish below the actions, with room on either side of its rim. */
-    left: clamp(calc(100% - var(--mobile-landscape-height) * 1672 / 941),
-      calc(45% - var(--mobile-landscape-height) * 0.423), 0px);
-    top: auto;
-    bottom: 0;
-    transform: none;
-  }
-}
-/* Feather two views of the supplied photograph; this mask draws no scene content. */
-@media (max-width: 800px) {
-  .scene-plane {
-    mask-image: linear-gradient(to bottom, transparent 0%, #000 32%, #000 100%);
-    -webkit-mask-image: linear-gradient(
-      to bottom,
-      transparent 0%,
-      #000 32%,
-      #000 100%
-    );
-  }
-}
-

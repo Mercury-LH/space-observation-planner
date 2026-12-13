@@ -14,23 +14,39 @@
   gap: .5em;
   min-height: 44px;
   max-width: 100%;
-  padding: clamp(9px, 1.4cqi, 14px) clamp(14px, 3.8cqi, 40px);
+  padding: clamp(9px, 1.2cqi, 12px) clamp(14px, 2.1cqi, 26px);
   border: 2px dashed var(--mule-blue);
-  border-radius: 10px;
+  position: relative;
+  isolation: isolate;
+  border-radius: 999px;
   background-color: var(--mule-surface);
   color: var(--mule-light);
-  box-shadow: rgb(23 41 59 / 25%) 0 2px 5px -1px, rgb(0 0 0 / 30%) 0 1px 3px -1px;
-  font-size: clamp(14px, 1.8cqi, 19px);
+  box-shadow: 0 4px 16px #020d2030;
+  font-size: clamp(14px, 1.55cqi, 16px);
   line-height: 1.35;
   font-weight: 550;
-  letter-spacing: clamp(1px, .19cqi, 2px);
+  letter-spacing: .045em;
   text-transform: uppercase;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--mule-transition), color var(--mule-transition);
+  transition: background-color var(--mule-transition), color var(--mule-transition),
+    box-shadow var(--motion-enter) ease, transform var(--motion-change) var(--motion-ease);
 }
 
+/* The transparent lens keeps the original blue-to-white interpolation visible. */
+.workspace-drawer .workspace-action:not(.workspace-close)::before {
+  content: ""; pointer-events: none; position: absolute; z-index: -1;
+  inset: -2px; border-radius: inherit; border: 1px solid #c5e1ff52;
+  background: linear-gradient(148deg,#deefff1f,transparent 58%,#aed7fd0d);
+  box-shadow: inset 0 1px 6px #dceeff0d;
+  transition: opacity .55s;
+}
+.workspace-drawer .workspace-action.primary::before {
+  background: linear-gradient(155deg,#97d8ff52,#80baff16 60%,#bbdcff30);
+  border-color: #b6e0ff99;
+}
+.workspace-drawer .workspace-action:is(:hover,:focus-visible)::before { opacity: 0; }
 .workspace-drawer .workspace-action:is(.secondary, .run-edit, .result-downloads__summary, [data-turn]) { --mule-blue: #415f71; }
 .workspace-drawer .workspace-action:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 .workspace-drawer .result-pages .workspace-action { width: 44px; height: 44px; padding: 0; }
@@ -53,6 +69,16 @@
   color: var(--mule-blue);
 }
 .workspace-download-icon { flex: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .workspace-drawer .workspace-action:not(.workspace-close, :disabled, [aria-disabled="true"]):hover {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 16px rgb(130 194 228 / 13%);
+  }
+  .workspace-drawer .workspace-action:not(.workspace-close, :disabled, [aria-disabled="true"]):active {
+    transform: scale(.975);
+    transition-duration: .4s, .4s, 100ms, 100ms;
+  }
+}
 
 .workspace-close svg {
   transform: rotate(0) scale(1);

@@ -16,9 +16,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .app_backend import ALGOS, Run, load_problem, run_planning
+from . import algorithms
+from .algorithms import AlgorithmError, label as algorithm_label
+from .app_backend import Run, load_problem, run_planning
 from .config import Config, SCHEME_DIR
 from .data import load
+from . import env_options
+from .errors import UserError
 from .jobs import Store
 from .schedule import evaluate, export_csv
 from .submission import (fit_applies, fit_to_range, json_bytes, parse_json, records, submission_problem,
@@ -76,9 +80,11 @@ def write_result(folder, run, ds, request, report=None, check=None):
     (folder / "submission.json").write_bytes(payload)
     export_csv(cfg, ds, sch, folder / "plan.csv", check)
     public_cfg = {k: v for k, v in run.cfg.items() if k not in ("data_dir", "cache_dir")}
-    summary = {"run_id": run.run_id, "algo": ALGOS[run.algo], "config": public_cfg,
+    env_section = run.notes.get("environment")
+    summary_notes = {k: v for k, v in run.notes.items() if k != "environment"} if env_section else run.notes
+    summary = {"run_id": run.run_id, "algo": algorithm_label(run.algo), "config": public_cfg,
                "request": request, "metrics": run.metrics, "runtime_s": run.runtime_s,
-               "notes": run.notes, "validation": run.validation, "stats": plan_stats(cfg, ds, sch),
+               "notes": summary_notes, "validation": run.validation, "stats": plan_stats(cfg, ds, sch),
                "submission_sha256": hashlib.sha256(payload).hexdigest(),
                "v3": None if report is None else report["summary"],
                "forecast_source": None if report is None else report["forecast_source"]}
@@ -98,6 +104,8 @@ def write_result(folder, run, ds, request, report=None, check=None):
         (folder / "validation.json").write_bytes(compact_bytes(report))
     result = {"summary": summary, "tasks": tasks, "stationIds": [str(s) for s in request["stations"]],
               "outages": [], "startUtc": request["date"] + "T00:00:00Z"}
+    if env_section:
+        result["environment"] = env_section
     (folder / "result.json").write_bytes(compact_bytes(result))
 
 
@@ -129,16 +137,60 @@ def publish(store, rid, revision, build):
             shutil.rmtree(temporary)
 
 
+def _jsonable(value):
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def environment_section(cfg, ds, run, env):
+    """结果 JSON 的 environment 段：选了哪些因素、规划阶段做了什么、标准结果 vs 考虑环境之后的结果。"""
+    planning = {"moon_avoidance_deg": env["moon_sep_deg"] if env["moon"] else None,
+                "weather_aware": bool(run.notes.get("weather_aware"))}
+    if env["weather_aware"] and not planning["weather_aware"]:
+        planning["note"] = run.notes.get("weather_aware_ignored", "天气感知规划未生效")
+    section = {"options": env, "planning": planning, "report": None}
+    if env["moon"] or env["brightness"] or env["weather_replay"]:
+        section["report"] = env_options.build_report(cfg, ds, run.schedule(), env)
+    return _jsonable(section)
+
+
 def plan(store, row):
     request, rid = row["request"], row["id"]
     started = time.monotonic()
+    try:
+        alg = algorithms.get(request["algo"])
+    except KeyError as exc:
+        raise AlgorithmError(exc.args[0]) from None
     cfg = Config(start_utc=request["date"] + "T00:00:00", days=request["days"],
                  edge_margin_s=int(request.get("edge_margin_s", 5)))
+    env = env_options.normalize(request.get("environment"))       # None = 不考虑环境，与没有这个字段完全相同
+    cfg = env_options.apply_config(cfg, env)                      # 月光影响 → moon_sep_deg
     ds = load(cfg)
     fingerprint = dataset_fingerprint(ds)
     # Cache namespace includes all input data and rule parameters, not just date.
     rule_key = hashlib.sha256(cfg.to_json().encode()).hexdigest()[:16]
     cfg = cfg.with_(cache_dir=str(Path(cfg.cache_dir) / "api-v3" / fingerprint[:16] / rule_key))
+    cell_weight = None
+    weather_aware_ignored = None
+    if env:
+        store.progress(rid, .03, "准备环境因素数据")
+        if env["moon"] or env["brightness"] or env["weather_replay"]:
+            env_options.ensure_ephemeris(cfg)
+        want_aware = bool(env["weather_aware"])
+        if want_aware and not alg.supports_weather_aware:
+            weather_aware_ignored = f"算法 {alg.id} 不支持天气感知规划，已按不考虑天气规划"
+        if env["weather_replay"] or (want_aware and alg.supports_weather_aware):
+            cloud = env_options.load_cloud(cfg, ds)               # 缺数据时抛 UserError：任务状态里显示中文提示
+            if want_aware and alg.supports_weather_aware:
+                cell_weight = env_options.cell_weight(cfg, cloud)
+            del cloud
     store.progress(rid, .05, "准备数据与可见窗口")
     ds, pb, timing = load_problem(cfg)
     stations = [s - 1 for s in request["stations"]]
@@ -153,7 +205,9 @@ def plan(store, row):
         store.progress(rid, .15 + .75 * fraction, stage)
 
     run = run_planning(pb, request["algo"], iters=150, fast=True, refine_seconds=True,
-                       full_problem=full, chain_minutes=chain, progress=progress)
+                       full_problem=full, chain_minutes=chain, progress=progress,
+                       tier=request.get("tier", "recommended"), cell_weight=cell_weight)
+    del pb, cell_weight
     sch = run.schedule()
     if fit_applies(cfg):                                    # 取整到秒、裁进规范时间范围（只缩短，不挪动）
         sch, fit = fit_to_range(cfg, sch)
@@ -169,6 +223,11 @@ def plan(store, row):
                       "not_five_digit_targets": int(not5.sum()),
                       "full_problem_supplement": full,
                       "total_seconds": round(time.monotonic() - started, 3)})
+    if weather_aware_ignored:
+        run.notes.setdefault("weather_aware_ignored", weather_aware_ignored)
+    if env:
+        store.progress(rid, .93, "计算环境影响（月光、目标亮度、天气）")
+        run.notes["environment"] = environment_section(cfg, ds, run, env)
     store.progress(rid, .95, "导出并重新解析提交文件")
 
     def build(folder):
@@ -218,7 +277,7 @@ def work_one(store):
             store.finish(job, revision=revision, verdict=verdict)
     except Exception as exc:
         LOG.exception("job %s (%s) failed", job["id"], job["run_id"])
-        store.finish(job, error=f"{type(exc).__name__}: {exc}")
+        store.finish(job, error=str(exc) if isinstance(exc, (UserError, AlgorithmError)) else f"{type(exc).__name__}: {exc}")
     return True
 
 

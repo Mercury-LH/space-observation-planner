@@ -2,8 +2,8 @@
 MIT License, Copyright (c) Novaxlo (Novaxlo) */
 .earth-mark {
   --earth-mark-size: 32px;
-  --earth-mark-water: #3344c1;
-  --earth-mark-land: #7cc133;
+  --earth-mark-water: #2c619b;
+  --earth-mark-land: #8abb99;
   position: relative;
   display: inline-block;
   flex: 0 0 var(--earth-mark-size);
@@ -18,7 +18,12 @@ MIT License, Copyright (c) Novaxlo (Novaxlo) */
   box-shadow:
     inset 0 0.5em rgba(255, 255, 255, 0.25),
     inset 0 -0.5em rgba(0, 0, 0, 0.25);
-  animation: observatory-earth-mark-intro 1s;
+}
+.earth-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 32% 28%, #e0f6ff42, transparent 46%, #09234270 90%);
   pointer-events: none;
 }
 
@@ -50,20 +55,6 @@ MIT License, Copyright (c) Novaxlo (Novaxlo) */
 .earth-mark > .earth-mark__land--4 {
   bottom: -2.2em;
   animation: observatory-earth-mark-round2 5s linear infinite 0.75s;
-}
-
-@keyframes observatory-earth-mark-intro {
-  0%,
-  75% {
-    filter: brightness(500%);
-    box-shadow: none;
-  }
-  100% {
-    filter: brightness(100%);
-    box-shadow:
-      inset 0 0.5em rgba(255, 255, 255, 0.25),
-      inset 0 -0.5em rgba(0, 0, 0, 0.25);
-  }
 }
 
 @keyframes observatory-earth-mark-round1 {

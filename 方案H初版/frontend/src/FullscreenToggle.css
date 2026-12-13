@@ -1,0 +1,43 @@
+.screen-mode {
+  position: relative;
+  flex: none;
+}
+.screen-mode > button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  white-space: nowrap;
+  color: var(--ws-muted, var(--sc-muted, #c1d4eb));
+  transition: color var(--motion-change) ease;
+}
+.screen-mode > button:is(:hover, :focus-visible) { color: white; }
+@media (prefers-reduced-motion: no-preference) {
+  .screen-mode svg { transition: transform var(--motion-change) var(--motion-settle); }
+  .screen-mode button:is(:hover, :focus-visible) svg { transform: scale(1.13); }
+  .screen-mode button[data-fullscreen=true]:is(:hover, :focus-visible) svg { transform: scale(.88); }
+}
+.screen-mode__notice:not(:empty) {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+  max-width: min(230px, 64vw);
+  padding: 9px 14px;
+  background: #102439;
+  color: #edf6ff;
+  border: 1px solid #c1d4eb40;
+  border-radius: 12px;
+  font: 14px/1.5 system-ui, sans-serif;
+  pointer-events: none;
+}
+.orbit-tools .screen-mode__notice { top: auto; bottom: calc(100% + 6px); }
+@media (max-width: 359px) {
+  .orbit-tools .screen-mode button span { display: none; }
+}

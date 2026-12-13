@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -12,8 +13,9 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
+from . import algorithms, env_options
 from .config import SCHEME_DIR
 from .jobs import Conflict, QueueFull, Store, public_run
 from .submission import START, END, END_EXCLUSIVE, POLICY, utc
@@ -26,15 +28,42 @@ def max_station_days() -> int | None:
     return int(value) if value else None
 
 
+class EnvironmentRequest(BaseModel):
+    """环境因素（加分项），字段含义见 obsplan/env_options.py；全部默认关。"""
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool = False
+    weather_replay: StrictBool = False
+    weather_aware: StrictBool = False
+    moon: StrictBool = False
+    moon_sep_deg: float = Field(default=30.0, ge=5, le=90)
+    brightness: StrictBool = False
+    limiting_mag: float = Field(default=15.0, ge=5, le=25)
+
+    @field_validator("moon_sep_deg", "limiting_mag")
+    @classmethod
+    def quantize_half(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("参数必须是有限数值")
+        return round(float(value) * 2.0) / 2.0
+
+
 class PlanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     date: Date = Date(2026, 7, 31)
     days: StrictInt = Field(default=7, ge=1, le=7)
     stations: list[StrictInt] = Field(default_factory=lambda: list(range(1, 11)), min_length=1, max_length=10)
-    algo: Literal["H", "E", "B"] = "H"
+    algo: str = "H"        # 按算法注册表校验（内置 H/E/B + 插件）
     tier: Literal["fast", "recommended", "ten"] = "recommended"
     edge_margin_s: Literal[0, 3, 5] = 5
     norad_policy: Literal["accept_all", "five_digit_only"] = "accept_all"
+    environment: EnvironmentRequest | None = None
+
+    @field_validator("algo")
+    @classmethod
+    def known_algorithm(cls, value):
+        if value not in algorithms.ids():
+            raise ValueError(f"未知算法「{value}」，可用：{'、'.join(algorithms.ids())}")
+        return value
 
     @model_validator(mode="after")
     def bounds(self):
@@ -99,10 +128,26 @@ def create_app(root=None):
     @app.get("/api/config")
     def config():
         defaults = PlanRequest.model_construct().model_dump(mode="json")   # 不经校验：默认是完整场景
-        return {"start": utc(START), "end": utc(END), "algorithms": ["H", "E", "B"],
+        return {"start": utc(START), "end": utc(END), "algorithms": algorithms.ids(),
                 "tiers": ["fast", "recommended", "ten"], "edge_margins": [0, 3, 5],
                 "max_station_days": max_station_days(), "defaults": defaults, "policy": POLICY,
                 "presets": [p["id"] for p in presets()]}
+
+    @app.get("/api/algorithms")
+    def algorithm_list():
+        algs, skipped = algorithms.snapshot()
+        scheme_root = SCHEME_DIR.resolve()
+        dirs = [str(p.relative_to(scheme_root)) if p.is_relative_to(scheme_root) else f"<external>/{p.name}"
+                for p in algorithms.plugin_dirs()]
+        return {"algorithms": [a.public() for a in algs], "default": "H",
+                "skipped": skipped, "plugin_dirs": dirs}
+
+    @app.get("/api/algorithms/template")
+    def algorithm_template():
+        path = SCHEME_DIR / "plugins" / "algorithms" / "_template.py"
+        if not path.is_file():
+            raise HTTPException(404, "没有找到算法模板")
+        return {"filename": "plugins/algorithms/_template.py", "template": path.read_text(encoding="utf-8")}
 
     @app.get("/api/presets")
     def preset_list():
@@ -136,7 +181,11 @@ def create_app(root=None):
     def submit(body: PlanRequest, request: Request, idempotency_key: str = Header(min_length=8, max_length=128)):
         if not re.fullmatch(r"[A-Za-z0-9_-]+", idempotency_key):
             raise HTTPException(422, "提交标识只能包含字母、数字、下划线和连字符")
-        row, created = store.submit(request.state.owner, idempotency_key, body.model_dump(mode="json"))
+        payload = body.model_dump(mode="json")
+        env = env_options.normalize(payload.pop("environment", None))
+        if env:                                  # 全关 = 与没有这个字段完全相同（请求记录里也不出现）
+            payload["environment"] = env
+        row, created = store.submit(request.state.owner, idempotency_key, payload)
         return JSONResponse({**public_run(row), "created_new": created}, status_code=202 if created else 200)
 
     @app.get("/api/runs")

@@ -30,6 +30,11 @@ ALGOS = {
 }
 
 
+def _algo_label(algo: str) -> str:
+    from .algorithms import label
+    return label(algo)
+
+
 @dataclass
 class Run:
     run_id: str
@@ -48,7 +53,7 @@ class Run:
     per_task: np.ndarray | None = None      # Skyfield 复核的 (最低仰角, 最高仰角, 最高太阳角)
 
     def schedule(self) -> Schedule:
-        return Schedule(self.station, self.target, self.start_s, self.dur_s, algo=ALGOS.get(self.algo, self.algo),
+        return Schedule(self.station, self.target, self.start_s, self.dur_s, algo=_algo_label(self.algo),
                         runtime_s=self.runtime_s)
 
     def save(self, folder: Path) -> Path:
@@ -268,59 +273,124 @@ def simulate_days(pb: Problem, year: int, threshold: float = CLOUD_THRESHOLD, pr
     return out
 
 
+def _check_plugin_schedule(pb: Problem, sch: Schedule, algo: str, notes: dict) -> Schedule:
+    """平台对插件算法的输出做结构约束检查（时长、规划期、窗口、网格对齐、站点冲突与切换、48 小时间隔）：
+    违反约束的任务丢掉并记入 notes["algo_check"]；丢了几轮仍不合法、或者什么都没剩下，就报错。"""
+    from .algorithms import AlgorithmError
+    from .checks import structural_violations
+    max_tasks = max(pb.n_stations * int(pb.cfg.days * 24 * 3600 // max(pb.cfg.obs_min_s, 1)) * 2, 100_000)
+    arrays = []
+    try:
+        for name in ("station", "target", "start_s", "dur_s"):
+            arr = np.asarray(getattr(sch, name))
+            if arr.ndim != 1:
+                raise ValueError(name)
+            if len(arr) > max_tasks:
+                raise AlgorithmError(f"算法 {algo} 返回的任务数（{len(arr)}）超过上限 {max_tasks}")
+            farr = arr.astype(np.float64)
+            if not np.isfinite(farr).all() or not np.equal(farr, np.floor(farr)).all() or (np.abs(farr) > 1e12).any():
+                raise ValueError(name)
+            arrays.append(farr.astype(np.int64))
+        if len({len(a) for a in arrays}) != 1:
+            raise ValueError("length")
+    except AlgorithmError:
+        raise
+    except (ValueError, TypeError, AttributeError):
+        raise AlgorithmError(f"算法 {algo} 返回的计划格式不对：station / target / start_s / dur_s 必须是等长的一维整数数组") from None
+    cur = Schedule(*arrays, algo=getattr(sch, "algo", ""), runtime_s=getattr(sch, "runtime_s", 0.0))
+    if len(cur) and (cur.station.min() < 0 or cur.station.max() >= pb.n_stations or cur.target.min() < 0
+                     or cur.target.max() >= pb.n_targets):
+        raise AlgorithmError(f"算法 {algo} 返回的站点或目标编号超出范围（站点 0~{pb.n_stations - 1}，目标 0~{pb.n_targets - 1}）")
+    original, removed, reasons = len(cur), 0, {}
+    for _ in range(6):
+        bad = structural_violations(pb, cur)
+        if not bad:
+            break
+        drop = np.zeros(len(cur), bool)
+        for reason, idx in bad.items():
+            reasons[reason] = reasons.get(reason, 0) + len(idx)
+            drop[idx] = True
+        removed += int(drop.sum())
+        keep = ~drop
+        cur = Schedule(cur.station[keep], cur.target[keep], cur.start_s[keep], cur.dur_s[keep], algo=cur.algo,
+                       runtime_s=cur.runtime_s)
+    else:
+        raise AlgorithmError(f"算法 {algo} 的计划反复违反约束，无法修复：{'、'.join(structural_violations(pb, cur))}")
+    if original and not len(cur):
+        raise AlgorithmError(f"算法 {algo} 的 {original} 个任务全部违反约束（{'、'.join(reasons)}），没有可用的计划")
+    notes["algo_check"] = {"submitted_tasks": original, "removed_tasks": removed, "reasons": reasons}
+    return cur
+
+
 def run_planning(pb: Problem, algo: str, iters: int = 300, progress=None, weather: bool = False,
                  fast: bool = False, refine_seconds: bool = True, full_problem: bool = True,
-                 evolved_rule: bool = True, chain_minutes: float = 0.0) -> Run:
+                 evolved_rule: bool = True, chain_minutes: float = 0.0, tier: str = "recommended",
+                 cell_weight: np.ndarray | None = None) -> Run:
     """refine_seconds：网格计划之后做按秒精修（窗口两端外推到真实边界，线性规划重新分配时长）。
     chain_minutes：按秒精修之后再跑几分钟按秒跨站弹射链（obsplan/chain.py；0 = 不跑；演示子集上不跑）。
     full_problem：pb 是否为完整问题；演示子集上不做"按秒补覆盖"。
-    evolved_rule：H 的放置规则用伐谋演化并已采纳的版本（obsplan/evolved/），否则用人工的"价值 − 价格"。"""
+    evolved_rule：H 的放置规则用伐谋演化并已采纳的版本（obsplan/evolved/），否则用人工的"价值 − 价格"。
+    algo：算法 id，按注册表（obsplan/algorithms）找；内置 H/E/B，插件算法见 docs/算法接入模板.md。
+    cell_weight：(站点, 格) 晴空概率（天气感知规划）；weather=True 且没给时，用各站历史平均晴空比例（联网取云量）。"""
+    from . import algorithms
+    from .algorithms import AlgorithmError, SolveOptions, SolveResult
     cfg = pb.cfg
     t0 = time.time()
-    mu = None
+    try:
+        alg = algorithms.get(algo)
+    except KeyError as exc:
+        raise AlgorithmError(exc.args[0]) from None
     notes = {}
-    if algo == "H":
-        kw = {}
-        if weather:
-            if progress:
-                progress(0.0, "读取历史云量……")
-            _, sc = weather_stats(pb)
-            kw = {"cell_weight": np.repeat(sc[:, None], pb.n_samples + 2, axis=1), "backup": np.zeros(pb.n_targets)}
-            notes["weather_aware"] = True
-        elif evolved_rule:
-            from .evolved import load_rule
-            kw["rule"] = load_rule()
-            kw["portfolio"] = True          # 稳健模式：人工规则也排一份，取综合高的（两份局部搜索并发，用时基本不变）
-            notes["famou_rule"] = kw["rule"] is not None
-        from .tiers import local_search_kw
-        ls_kw = local_search_kw(fast, chain_minutes if (refine_seconds and full_problem) else 0.0)
-        if ls_kw:
-            kw["ls_kw"] = ls_kw
-        sch, info = lagrange.solve(pb, iters=iters, verbose=False, progress=progress, fast=fast, **kw)
-        if "portfolio" in info:
-            pf = info["portfolio"]
-            notes["famou_rule"] = pf["picked"] == "rule"
-            notes["rule_pick"] = {"picked": pf["picked"], "objective": {k: float(v) for k, v in pf["objective"].items()}}
-        notes["mode"] = "快速" if fast else "高质量"
-        mu = info["mu"].astype(np.float32)
-        if 3 * (pb.gap + pb.m_min) + pb.m_min > pb.n_samples - 1:
-            notes["ub_relaxed"] = float(info["ub_relaxed"])
-        else:
-            # 七天允许第四次观测，原价格子问题只选择至多三次；不能再称全问题上界。
-            notes["price_objective"] = float(info["ub_relaxed"])
-            notes["price_subproblem_observation_limit"] = 3
-    elif algo == "E":
+    if cell_weight is not None:
+        cw = np.asarray(cell_weight)
+        if cw.ndim != 2 or cw.shape[0] != pb.n_stations:
+            raise ValueError(f"cell_weight 形状应为 ({pb.n_stations}, T)，实际为 {cw.shape}")
+        cell_weight = cw
+    if cell_weight is None and weather and alg.supports_weather_aware:
         if progress:
-            progress(0.1, "遗传算法学习打分权重……")
-        w, gi = ga.train(pb, verbose=False)
-        if progress:
-            progress(0.6, "贪心构造与局部搜索……")
-        sch, st = algo_weighted(pb, w, "E", return_state=True)
-        improve(pb, st, repeat_min_priority=3.0 if fast else None)
-        sch = st.schedule(pb, "E", 0)
-        notes = {"weights": [float(x) for x in w], "mode": "快速" if fast else "高质量"}
-    else:
-        sch = algo_priority(pb)
+            progress(0.0, "读取历史云量……")
+        _, sc = weather_stats(pb)
+        cell_weight = np.repeat(sc[:, None], pb.n_samples + 2, axis=1)
+    if cell_weight is not None and not alg.supports_weather_aware:
+        cell_weight = None
+        notes["weather_aware_ignored"] = f"算法 {algo} 不支持天气感知规划，已按不考虑天气规划"
+    opt = SolveOptions(iters=iters, fast=fast, refine_seconds=refine_seconds, full_problem=full_problem,
+                       chain_minutes=chain_minutes, evolved_rule=evolved_rule, cell_weight=cell_weight)
+    try:
+        out = alg.solve(pb, opt, tier, progress)
+    except AlgorithmError:
+        raise
+    except Exception as exc:
+        if alg.builtin:
+            raise
+        raise AlgorithmError(f"算法 {algo}（{alg.name}）运行出错：{type(exc).__name__}: {exc}") from exc
+    if not isinstance(out, SolveResult):
+        out = SolveResult(out)
+    sch, mu = out.schedule, out.mu
+    if not isinstance(sch, Schedule):
+        raise AlgorithmError(f"算法 {algo} 必须返回 Schedule（或 SolveResult），实际返回 {type(sch).__name__}")
+    raw_notes = out.notes
+    if not alg.builtin:
+        if raw_notes is not None:
+            if not isinstance(raw_notes, dict):
+                raise AlgorithmError(f"算法 {algo} 返回的 notes 必须是字典")
+            reserved = {"plugin", "algo_check", "refine", "insert", "chain", "spec_fit", "environment"}
+            raw_notes = {k: v for k, v in raw_notes.items() if k not in reserved}
+            try:
+                encoded = json.dumps(raw_notes, ensure_ascii=False, allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise AlgorithmError(f"算法 {algo} 返回的 notes 无法序列化为 JSON：{exc}") from None
+            if len(encoded.encode("utf-8")) > 262_144:
+                raise AlgorithmError(f"算法 {algo} 返回的 notes 体积超过 256 KB 上限")
+        if mu is not None:
+            mu_arr = np.asarray(mu)
+            if mu_arr.ndim != 2 or mu_arr.shape != (pb.n_stations, pb.n_samples) or not np.isfinite(mu_arr).all():
+                raise AlgorithmError(f"算法 {algo} 返回的 mu 必须是形状为 ({pb.n_stations}, {pb.n_samples}) 的有限数值数组")
+            mu = mu_arr.astype(np.float32)
+    notes.update(raw_notes or {})
+    if not alg.builtin:
+        notes["plugin"] = {"id": alg.id, "name": alg.name, "source": alg.source}
+        sch = _check_plugin_schedule(pb, sch, algo, notes)
     if refine_seconds:
         from .refine import finish
         if progress:
@@ -598,7 +668,7 @@ def status_csv_bytes(rows: list[dict]) -> bytes:
 
 
 def summary_json(run: Run) -> bytes:
-    d = {"run_id": run.run_id, "algo": ALGOS.get(run.algo, run.algo), "metrics": run.metrics,
+    d = {"run_id": run.run_id, "algo": _algo_label(run.algo), "metrics": run.metrics,
          "runtime_s": run.runtime_s, "config": run.cfg, "subset": run.subset, "validation": run.validation,
          "notes": run.notes}
     return json.dumps(d, ensure_ascii=False, indent=2, default=float).encode("utf-8")

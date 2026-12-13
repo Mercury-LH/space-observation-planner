@@ -1,0 +1,21 @@
+观测规划 · 轨道晨光
+首页背景属于艺术化的轨道场景。片中飞行器、姿态、光点和轨迹由程序绘制，不代表实时在轨状态、预报或排程结果。
+所有图像资产均在制作时处理，在线页面不向素材站点请求数据。
+
+夜光数据
+NASA Earth Observatory, Black Marble 2016, Suomi NPP / VIIRS
+https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+
+地形与云层
+NASA Earth Observatory, Blue Marble Next Generation with Topography, August
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/
+NASA Earth Observatory, The Blue Marble (2002)
+https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/
+
+云层合成参考
+NASA/Goddard Space Flight Center Scientific Visualization Studio
+Greg Shirah, Equirectangular Projected Earth for "LARGEST", ID 3615.
+Blue Marble Next Generation data courtesy of Reto Stöckli (NASA/GSFC)
+and NASA's Earth Observatory. Clouds from CPC Cloud Composite.
+https://svs.gsfc.nasa.gov/3615/
+

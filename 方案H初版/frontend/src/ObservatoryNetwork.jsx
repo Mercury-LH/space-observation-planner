@@ -28,11 +28,13 @@ const connections = paths.join(" ");
 
 function nextSignal(excluded, delay = 140 + Math.random() * 460) {
   const available = paths.filter((path) => !excluded.includes(path));
+  const path = available[Math.floor(Math.random() * available.length)];
+  const direction = Math.random() < 0.5 ? "normal" : "reverse";
+  const [from, , to] = routes[paths.indexOf(path)];
   return {
-    path: available[Math.floor(Math.random() * available.length)],
+    path, direction, destination: stations[direction === "normal" ? to : from],
     duration: 3300 + Math.random() * 2000,
     delay,
-    direction: Math.random() < 0.5 ? "normal" : "reverse",
   };
 }
 
@@ -51,6 +53,14 @@ function NetworkSignals({ onStationArrival }) {
     if (event.target !== event.currentTarget || event.animationName !== "network-signal-flight") return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const visible = !document.hidden && (!reduced || index < signals.length - 1);
+    if (visible && !reduced) {
+      const [x, y] = signals[index].destination;
+      const pulse = event.currentTarget.ownerSVGElement.querySelector(`[data-station="${x},${y}"]`);
+      pulse?.animate([
+        { opacity: .9, transform: "scale(.8)" },
+        { opacity: 0, transform: "scale(3.2)" },
+      ], { duration: 930, easing: "ease-out" });
+    }
     if (visible && onStationArrival) {
       const now = performance.now();
       arrivalsRemaining.current--;
@@ -86,6 +96,8 @@ function NetworkSignals({ onStationArrival }) {
           }}
           onAnimationEnd={(event) => continueFlight(event, index)}
         >
+          <path d={signal.path} pathLength="100" stroke="#cbecff" strokeOpacity=".58" strokeWidth="4"
+            strokeDasharray={signal.direction === "normal" ? "0 191 9 0" : "9 191"} />
           <path d={signal.path} pathLength="100" stroke="#94dcff" strokeOpacity=".32" strokeWidth="var(--signal-halo, 23)" />
           <path d={signal.path} pathLength="100" stroke="#f2fbff" strokeWidth="var(--signal-core, 10)" />
         </g>
@@ -105,6 +117,8 @@ export function ObservatoryNetwork({ onStationArrival }) {
         <NetworkSignals onStationArrival={onStationArrival} />
         {Object.entries(stations).map(([name, [x, y]]) => (
           <g key={name}>
+            <circle data-station={`${x},${y}`} cx={x} cy={y} r="9" stroke="#c6ecff" strokeWidth="2"
+              opacity="0" fill="none" style={{ transformBox: "fill-box", transformOrigin: "center" }} />
             <circle cx={x} cy={y} r="6.5" fill="#203a50" stroke="#a2bed0" strokeWidth="1" vectorEffect="non-scaling-stroke" />
             <circle cx={x} cy={y} r="2.4" fill="#afccdc" />
           </g>

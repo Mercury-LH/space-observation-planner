@@ -10,17 +10,18 @@
 }
 
 .observation-clock__rim {
-  stroke: #566674;
+  stroke: #8db4d5;
   stroke-width: .6;
 }
 
 .observation-clock__tick {
-  stroke: #a9b5be;
+  stroke: #d3e6fb;
   stroke-width: .75;
 }
 
 .observation-clock__bed {
-  stroke: #20303c;
+  stroke: #234264;
+  stroke-opacity: .55;
 }
 
 .observation-clock__tasks[data-track="0"] {
@@ -42,14 +43,26 @@
 .observation-clock__bezel,
 .observation-clock__motion {
   transform-box: view-box;
+  /* The viewBox is centered on (0, 0). The sweep, bezel and ticks must share that origin. */
   transform-origin: 0 0;
-  animation: observation-clock-scan 13s linear infinite;
+  animation: observation-clock-scan 14s linear infinite;
+}
+
+.observation-clock__bezel {
+  animation-duration: 21s;
+  animation-direction: reverse;
+}
+
+.observation-clock__zone {
+  fill: #b6dafe;
+  font-size: 15px;
+  letter-spacing: .06em;
 }
 
 .observation-clock__hours,
 .observation-clock__total {
   text-anchor: middle;
-  fill: #f0ede7;
+  fill: #f6faff;
 }
 
 .observation-clock__hours {
@@ -60,8 +73,8 @@
 }
 
 .observation-clock__count {
-  font: 400 75px/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
-  letter-spacing: -.05em;
+  font: 350 75px/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  letter-spacing: -.015em;
 }
 
 .observation-clock__caption {
@@ -85,3 +98,4 @@
     display: none;
   }
 }
+.observation-clock__glint { filter: drop-shadow(0 0 3px #8acbff) drop-shadow(0 0 7px #82bbff); }

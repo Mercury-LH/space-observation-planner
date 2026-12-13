@@ -8,3 +8,5 @@
 @media (forced-colors: active) {
   .run-orbit-mark :is(path, circle) { stroke: CanvasText; }
 }
+.run-orbit-mark { filter: drop-shadow(0 0 16px #71b1fc4a); }
+.run-orbit-mark__tracer { filter: drop-shadow(0 0 2px #83caff); }

@@ -118,3 +118,198 @@ def report(cfg: Config, ds: Dataset, sch: Schedule, moon_sep_deg: float = 30.0, 
         "magnitude_pct": {p: round(float(np.percentile(mag, p)), 2) for p in (50, 90, 99)},
     }
     return res
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 有物理依据的判据（obsplan/skybright.py）：目标视星等 vs 月光下的极限星等。以下都是新函数，不改上面函数的签名与结果。
+# 用法：
+#   from obsplan.skybright import SkyParams
+#   g = env_report.sample_geometry(cfg, ds, station, target, seconds)        # 任意 (站, 目标, 时刻) 采样点的几何量
+#   ph = env_report.task_photometry(cfg, ds, sch, SkyParams())              # 每个任务的最小星等余量、是否受月光/太暗
+#   w2 = env_report.photometric_windows(cfg, ds, windows, SkyParams())      # 规划用：把看不见的时段从窗口里切掉
+#   r = env_report.report_physical(cfg, ds, sch, SkyParams(), weather=True) # 标准结果 vs 考虑之后的结果（物理判据）
+# ---------------------------------------------------------------------------------------------------------------
+
+AU_KM = 1.495978707e8
+
+
+def _sun_moon(cfg: Config, sec: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """时刻 sec 的太阳单位向量、月亮地心位置（地固系）和月相角 α（度，0 = 满月）。"""
+    from .visibility import gmst82, julian, moon_ecef, sun_unit_teme, teme_to_ecef
+    sec = np.asarray(sec, float)
+    jd, fr = julian(cfg, sec)
+    sun = teme_to_ecef(sun_unit_teme(jd, fr), gmst82(jd, fr))
+    moon = moon_ecef(cfg, sec)
+    to_sun = sun * AU_KM - moon
+    to_earth = -moon
+    cosa = np.einsum("nk,nk->n", to_sun, to_earth) / (np.linalg.norm(to_sun, axis=1) * np.linalg.norm(to_earth, axis=1))
+    return sun, moon, np.degrees(np.arccos(np.clip(cosa, -1, 1)))
+
+
+def sample_geometry(cfg: Config, ds: Dataset, station, target, sec, sun_moon=None) -> dict:
+    """(站, 目标, 时刻) 采样点的几何量：目标天顶距、距离、相位角（太阳—目标—测站）、月亮天顶距、目标离月亮的角距、月相角。
+    sun_moon：可选，(sun, moon, alpha) 已按 sec 算好的值（窗口切分时按格点复用）。"""
+    from sgp4.api import Satrec
+    from .visibility import gmst82, julian, station_ecef, teme_to_ecef
+    station = np.asarray(station, np.int64)
+    target = np.asarray(target, np.int64)
+    sec = np.asarray(sec, float)
+    jd, fr = julian(cfg, sec)
+    r = np.full((len(sec), 3), np.nan)
+    order = np.argsort(target, kind="stable")
+    bounds = np.flatnonzero(np.diff(target[order])) + 1
+    for idx in np.split(order, bounds):
+        if len(idx) == 0:
+            continue
+        t = int(target[idx[0]])
+        sat = Satrec.twoline2rv(ds.line1[t], ds.line2[t])
+        err, rr, _ = sat.sgp4_array(jd[idx], fr[idx])
+        rr = np.asarray(rr, float)
+        rr[np.asarray(err) != 0] = np.nan
+        r[idx] = rr
+    r = teme_to_ecef(r, gmst82(jd, fr))
+    pos, up = station_ecef(ds.st_lon, ds.st_lat, ds.st_alt_m)
+    sp, su = pos[station], up[station]
+    sun, moon, alpha = _sun_moon(cfg, sec) if sun_moon is None else sun_moon
+    los = r - sp
+    rng = np.linalg.norm(los, axis=1)
+    lu = los / rng[:, None]
+    mv = moon - sp
+    mu = mv / np.linalg.norm(mv, axis=1)[:, None]
+    z_obs = np.degrees(np.arccos(np.clip(np.einsum("nk,nk->n", lu, su), -1, 1)))
+    z_moon = np.degrees(np.arccos(np.clip(np.einsum("nk,nk->n", mu, su), -1, 1)))
+    sep = np.degrees(np.arccos(np.clip(np.einsum("nk,nk->n", lu, mu), -1, 1)))
+    phase = np.degrees(np.arccos(np.clip(np.einsum("nk,nk->n", sun, -lu), -1, 1)))
+    return {"z_obs": z_obs, "range_km": rng, "phase_deg": phase, "z_moon": z_moon, "sep_deg": sep, "alpha_deg": alpha}
+
+
+def _margin(g: dict, p) -> tuple[np.ndarray, np.ndarray]:
+    """(有月光时的星等余量, 假设没有月亮时的星等余量)。"""
+    from .skybright import limiting_mag, moon_sky_nl, target_mag
+    m = target_mag(g["range_km"], g["phase_deg"], p.m_std)
+    b = moon_sky_nl(g["z_obs"], g["z_moon"], g["sep_deg"], g["alpha_deg"], p.k_ext)
+    too_close = (g["z_moon"] < 90.0) & (g["sep_deg"] < p.min_moon_sep_deg)       # 杂散光 / 月面遮挡的硬约束
+    return np.where(too_close, -99.0, limiting_mag(g["z_obs"], b, p) - m), limiting_mag(g["z_obs"], 0.0, p) - m
+
+
+def task_photometry(cfg: Config, ds: Dataset, sch: Schedule, p=None, step_s: float = 10.0) -> dict:
+    """逐任务按 step_s 秒采样（含两端），返回每个任务整个观测期间的最小星等余量；
+    fail_moon：有月光时余量 < 0 但没有月亮时 ≥ 0（月光造成的失败）；fail_dim：没有月亮也看不见（目标太暗）。"""
+    from .skybright import SkyParams
+    p = SkyParams() if p is None else p
+    n = len(sch)
+    t0 = np.asarray(sch.start_s, float)
+    t1 = t0 + np.asarray(sch.dur_s, float)
+    k = np.maximum(np.ceil((t1 - t0) / step_s).astype(int), 1) + 1
+    owner = np.repeat(np.arange(n), k)
+    frac = np.concatenate([np.linspace(0.0, 1.0, m) for m in k]) if n else np.zeros(0)
+    sec = t0[owner] + frac * (t1 - t0)[owner]
+    g = sample_geometry(cfg, ds, np.asarray(sch.station)[owner], np.asarray(sch.target)[owner], sec)
+    mg, mg0 = _margin(g, p)
+    out, out0 = np.full(n, np.inf), np.full(n, np.inf)
+    np.minimum.at(out, owner, np.nan_to_num(mg, nan=-99.0))
+    np.minimum.at(out0, owner, np.nan_to_num(mg0, nan=-99.0))
+    sep = np.where(g["z_moon"] < 90.0, g["sep_deg"], 180.0)
+    sep_min = np.full(n, 180.0)
+    np.minimum.at(sep_min, owner, sep)
+    bad_geom = np.zeros(n, bool)
+    np.logical_or.at(bad_geom, owner, np.isnan(g["range_km"]))
+    return {"margin": out, "margin_nomoon": out0, "fail_moon": (out < 0) & (out0 >= 0), "fail_dim": out0 < 0,
+            "moon_sep_min": sep_min, "invalid_geometry": bad_geom}   # invalid：SGP4 报错（保守按失败计入 fail_dim）
+
+
+def _photometric_chunk(args):
+    cfg, ds, st, tg, k0, k1, sun_moon_grid, p = args
+    n_cells = k1 - k0 + 1
+    owner = np.repeat(np.arange(len(k0)), n_cells)
+    kk = k0[owner] + (np.arange(len(owner)) - np.repeat(np.cumsum(n_cells) - n_cells, n_cells))
+    sun, moon, alpha = (a[kk] for a in sun_moon_grid)
+    g = sample_geometry(cfg, ds, st[owner], tg[owner], kk * float(cfg.cell_s), sun_moon=(sun, moon, alpha))
+    mg, _ = _margin(g, p)
+    return np.nan_to_num(mg, nan=-99.0) >= p.margin_mag
+
+
+def photometric_windows(cfg: Config, ds: Dataset, w, p=None, workers: int = 6, chunk: int = 20000):
+    """规划用：每个窗口逐格（30 秒）算星等余量，把"月光下或本身太暗看不见"的格切掉，剩下的连续段（≥ 最短观测）作为新窗口。
+    返回新的 Windows；附加属性 cut_lo / cut_hi 标记新窗口的起点 / 终点是不是被切出来的（按秒精修时不能越过）。"""
+    from concurrent.futures import ProcessPoolExecutor
+    from .skybright import SkyParams
+    from .visibility import Windows
+    p = SkyParams() if p is None else p
+    grid = np.arange(w.n_samples + 2, dtype=float) * cfg.cell_s
+    sm = _sun_moon(cfg, grid)
+    st, tg = w.station.astype(np.int64), w.target.astype(np.int64)
+    k0, k1 = w.k0.astype(np.int64), w.k1.astype(np.int64)
+    jobs = [(cfg, ds, st[i:i + chunk], tg[i:i + chunk], k0[i:i + chunk], k1[i:i + chunk], sm, p)
+            for i in range(0, len(k0), chunk)]
+    if workers > 1 and len(jobs) > 1:
+        import multiprocessing
+        from .visibility import _spawn_without_main
+        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as ex:
+            with _spawn_without_main():
+                res = ex.map(_photometric_chunk, jobs)
+            ok = np.concatenate(list(res))
+    else:
+        ok = np.concatenate([_photometric_chunk(j) for j in jobs]) if jobs else np.zeros(0, bool)
+    n_cells = k1 - k0 + 1
+    start = np.cumsum(n_cells) - n_cells
+    S, T, A, B, CL, CH = [], [], [], [], [], []
+    bad_win = np.add.reduceat(~ok, start) > 0 if len(k0) else np.zeros(0, bool)
+    keep = ~bad_win
+    for i in np.nonzero(bad_win)[0]:
+        seg = ok[start[i]:start[i] + n_cells[i]].astype(np.int8)
+        d = np.diff(np.concatenate([[0], seg, [0]]))
+        for a, b in zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0] - 1):
+            if b - a >= cfg.min_cells:
+                S.append(st[i]); T.append(tg[i]); A.append(k0[i] + a); B.append(k0[i] + b)
+                CL.append(a > 0); CH.append(b < n_cells[i] - 1)
+    st2 = np.concatenate([st[keep], np.array(S, np.int64)])
+    tg2 = np.concatenate([tg[keep], np.array(T, np.int64)])
+    a2 = np.concatenate([k0[keep], np.array(A, np.int64)])
+    b2 = np.concatenate([k1[keep], np.array(B, np.int64)])
+    cl = np.concatenate([np.zeros(keep.sum(), bool), np.array(CL, bool)])
+    ch = np.concatenate([np.zeros(keep.sum(), bool), np.array(CH, bool)])
+    o = np.lexsort((a2, st2))
+    out = Windows(st2[o].astype(w.station.dtype), tg2[o].astype(w.target.dtype), a2[o].astype(w.k0.dtype),
+                  b2[o].astype(w.k1.dtype), w.dark, w.n_samples, w.sgp4_failed)
+    out.cut_lo, out.cut_hi = cl[o], ch[o]
+    out.stats = {"windows_in": int(len(k0)), "windows_touched": int(bad_win.sum()), "windows_out": int(len(o)),
+                 "cells_bad": int((~ok).sum()), "cells_total": int(len(ok))}
+    return out
+
+
+def clamp_bounds(pb, sch: Schedule, bounds):
+    """按秒精修的可见区间不越过被切出来的窗口端点（photometric_windows 切掉的格）。"""
+    from .refine import _task_windows
+    L, R = bounds
+    w = _task_windows(pb, sch)
+    win = pb.win
+    if not hasattr(win, "cut_lo"):
+        return L, R
+    lo = np.where(win.cut_lo[w], pb.w_k0[w] * pb.cfg.cell_s, -np.inf)
+    hi = np.where(win.cut_hi[w], pb.w_k1[w] * pb.cfg.cell_s, np.inf)
+    return np.maximum(L, lo).astype(np.int64), np.minimum(R, hi).astype(np.int64)
+
+
+def report_physical(cfg: Config, ds: Dataset, sch: Schedule, p=None, weather: bool = True, cloud=None,
+                    phot: dict | None = None) -> dict:
+    """同 report()，但月光和亮度用物理判据（目标视星等 vs 极限星等），同时给出固定 30° 判据下的数字作对照。"""
+    from .skybright import SkyParams
+    p = SkyParams() if p is None else p
+    ph = task_photometry(cfg, ds, sch, p) if phot is None else phot
+    if weather and cloud is None:
+        from .environment import fetch_cloud_history
+        cloud = fetch_cloud_history(cfg, ds, verbose=False)
+    bad = ph["fail_moon"] | ph["fail_dim"]
+    sep30 = ph["moon_sep_min"] < 30.0
+    all_ok = np.ones(len(sch), bool)
+    return {
+        "assumptions": {**p.to_dict(), "cloud_threshold_pct": CLOUD_THRESHOLD,
+                        "weather_years": None if cloud is None else int(cloud.shape[0])},
+        "affected_tasks": {"moon": int(ph["fail_moon"].sum()), "dim": int(ph["fail_dim"].sum()),
+                           "moon_or_dim": int(bad.sum()), "sep30_rule": int(sep30.sum())},
+        "nominal": _metrics(cfg, ds, sch, all_ok, cloud),
+        "after_moon_dim": _metrics(cfg, ds, sch, ~bad, cloud),
+        "after_sep30": _metrics(cfg, ds, sch, ~sep30, None),
+        "margin_pct": {q: round(float(np.percentile(ph["margin"], q)), 2) for q in (1, 5, 50)},
+    }

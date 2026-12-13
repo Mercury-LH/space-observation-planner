@@ -1,10 +1,12 @@
 import "./WorkspaceDrawer.css";
 import "./WorkspaceActions.css";
+import { SoundToggle } from "./OrbitScene";
+import { FullscreenToggle } from "./FullscreenToggle";
 import { RunLaunchBadge } from "./RunLaunchBadge";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
-export function WorkspaceDrawer({ runOrigin, workbenchUrl, workspacePage, pageTitles, renderPage, onClose, returnFocusRef }) {
+export function WorkspaceDrawer({ audio, runOrigin, workbenchUrl, workspacePage, pageTitles, renderPage, onClose, returnFocusRef }) {
   const headingId = useId();
   const bodyId = useId();
   const dialogRef = useRef(null);
@@ -14,14 +16,19 @@ export function WorkspaceDrawer({ runOrigin, workbenchUrl, workspacePage, pageTi
   const trackRef = useRef(null);
   const triggerRef = useRef(null);
   const openingPageRef = useRef(workspacePage);
-  const [route, setRoute] = useState({ active: workspacePage, leaving: null });
-  if (route.active !== workspacePage) {
-    setRoute({ active: workspacePage, leaving: route.active });
-  }
-  // The entry chosen on the homepage is the root of this navigation stack.
+  // Keep the two visible sheets adjacent even when a link skips a menu entry.
   const rootPage = openingPageRef.current;
   const pages = [rootPage, ...["run", "configure", "results"].filter(page => page !== rootPage)];
-  const depth = pages.indexOf(workspacePage);
+  const [route, setRoute] = useState({ active: workspacePage, leaving: null, slot: 0 });
+  if (route.active !== workspacePage) {
+    const direction = Math.sign(pages.indexOf(workspacePage) - pages.indexOf(route.active));
+    setRoute({ active: workspacePage, leaving: route.active, previous: route.slot, slot: route.slot + direction });
+  }
+  function framePosition(page) {
+    const slot = page === route.active ? route.slot : route.previous;
+    return { left: `${100 * (slot ?? 0)}%` };
+  }
+  const visiblePages = pages.filter(page => page === route.active || page === route.leaving);
   const interactionRef = useRef({ resize: null, backdropDown: false });
   const [preferredWidth, setPreferredWidth] = useState(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
@@ -29,7 +36,7 @@ export function WorkspaceDrawer({ runOrigin, workbenchUrl, workspacePage, pageTi
   const mobile = viewport <= 700;
   const maximum = mobile ? viewport : Math.floor(viewport * 0.9);
   const minimum = mobile ? viewport : Math.min(480, maximum);
-  const initialWidth = viewport * (openingPageRef.current === "results" ? 0.79 : 0.72);
+  const initialWidth = viewport * (openingPageRef.current === "results" ? 0.755 : 0.72);
   const width = mobile ? viewport : Math.round(Math.max(
     minimum,
     Math.min(maximum, preferredWidth ?? initialWidth),
@@ -71,7 +78,7 @@ export function WorkspaceDrawer({ runOrigin, workbenchUrl, workspacePage, pageTi
     if (!route.leaving) return;
     let current = true;
     function settle() {
-      if (current) setRoute({ active: workspacePage, leaving: null });
+      if (current) setRoute(state => ({ ...state, leaving: null }));
     }
     // Keep both React trees during travel. CSS can then reverse from the current
     // position on a second click, including a partially completed first hop.
@@ -162,10 +169,15 @@ export function WorkspaceDrawer({ runOrigin, workbenchUrl, workspacePage, pageTi
       className="dialog workspace-drawer"
       data-workspace-page={workspacePage}
       data-night-workspace=""
-      style={{ "--drawer-width": `${width}px`, "--workspace-page-offset": `${-100 * depth}%` }}
+      data-compact-brand={viewport - width < 178 + viewport * .04 || undefined}
+      style={{ "--drawer-width": `${width}px`, "--workspace-page-offset": `${-100 * route.slot}%` }}
       data-closing={closing ? "true" : undefined}
       aria-labelledby={headingId}
-      onCancel={(event) => { event.preventDefault(); requestClose(); }}
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        requestClose();
+      }}
       onPointerDown={(event) => {
         interactionRef.current.backdropDown = isOutside(event);
       }}
@@ -204,30 +216,28 @@ export function WorkspaceDrawer({ runOrigin, workbenchUrl, workspacePage, pageTi
       <div className="dialog-head workspace-drawer__head">
         <div className="workspace-drawer__titles">
           <div className="workspace-drawer__strip">
-            {pages.map(page => (
-              <div className="workspace-drawer__frame" key={page} inert={page !== workspacePage}>
-                {page === workspacePage || page === route.leaving ? (
-                  <h2 id={page === workspacePage ? headingId : undefined}
-                    ref={page === workspacePage ? headingRef : undefined} tabIndex={-1}>
-                    {pageTitles[page]}
-                  </h2>
-                ) : null}
+            {visiblePages.map(page => (
+              <div className="workspace-drawer__frame" key={page} style={framePosition(page)} inert={page !== workspacePage}>
+                <h2 id={page === workspacePage ? headingId : undefined}
+                  ref={page === workspacePage ? headingRef : undefined} tabIndex={-1}>
+                  {pageTitles[page]}
+                </h2>
               </div>
             ))}
           </div>
         </div>
+        <SoundToggle audio={audio} />
+        <FullscreenToggle />
         <button type="button" className="icon-button workspace-action workspace-close" aria-label="关闭面板" onClick={requestClose}>
           <XIcon size={26} weight="light" aria-hidden="true" focusable="false" />
         </button>
       </div>
       <div className="workspace-drawer__pages" id={bodyId}>
         <div className="workspace-drawer__strip" ref={trackRef}>
-          {pages.map(page => (
-            <div className="workspace-drawer__frame" key={page} data-page={page}
+          {visiblePages.map(page => (
+            <div className="workspace-drawer__frame" key={page} style={framePosition(page)} data-page={page}
               inert={page !== workspacePage || closing} aria-hidden={page !== workspacePage || undefined}>
-              {(page === workspacePage || page === route.leaving) && (
-                <div className="dialog-body workspace-drawer__body">{renderPage(page)}</div>
-              )}
+              <div className="dialog-body workspace-drawer__body">{renderPage(page)}</div>
             </div>
           ))}
         </div>

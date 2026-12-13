@@ -13,6 +13,36 @@
 import { useState } from "react";
 import "./ElevationMenu.css";
 
+// Coordinates use a 400 × 460 dial. Keep the beam, its travelling
+// index and the button centres on the same circular arc.
+const nodes = { run: -18, configure: 0, results: 18 };
+function point(angle, radius = 390) {
+  const rad = angle * Math.PI / 180;
+  return [radius * Math.cos(rad) - 330, radius * Math.sin(rad) + 230];
+}
+const ticks = Array.from({ length: 41 }, (_, i) => {
+  const angle = 1.5 * (i - 20);
+  if (Object.values(nodes).some(node => Math.abs(node - angle) < 3)) return null;
+  return <line key={angle} x1={i % 4 === 0 ? 371 : 377} x2="381" transform={`rotate(${angle})`} opacity={i % 4 === 0 ? .8 : .42} />;
+});
+
+function ElevationScale({ highlight }) {
+  return (
+    <svg className="elevation-scale" viewBox="0 0 400 460" aria-hidden="true" focusable="false" fill="none">
+      <g stroke="currentColor" strokeLinecap="round">
+        <path strokeWidth="1.1" d={`M${point(-34)} A390 390 0 0 1 ${point(34)}`} />
+        <g transform="translate(-330 230)" strokeWidth="1">{ticks}</g>
+      </g>
+      <g className="elevation-index" data-visible={Boolean(highlight)}
+        style={{ transform: `rotate(${nodes[highlight] ?? 0}deg)` }}>
+        <path stroke="#bce3ff" strokeWidth="2" strokeLinecap="round"
+          d={`M${point(-5.4, 364)} A364 364 0 0 1 ${point(5.4, 364)}`} />
+        <circle cx="34" cy="230" r="3" fill="#fff" />
+      </g>
+    </svg>
+  );
+}
+
 export function ElevationMenu({ entries, onOpen }) {
   const [highlight, setHighlight] = useState(null);
 
@@ -43,31 +73,39 @@ export function ElevationMenu({ entries, onOpen }) {
         setHighlight((current) => current === action ? null : current);
       }}
     >
-      {entries.map(({ id, title, icon: Icon }) => (
-        <button
-          key={id}
-          type="button"
-          className="elevation-entry"
-          style={{ "--characters": Array.from(title).length }}
-          data-action={id}
-          data-highlighted={highlight === id}
-          aria-haspopup="dialog"
-          onPointerDown={(event) => {
-            if (event.pointerType === "touch") setHighlight(id);
-          }}
-          onPointerUp={(event) => {
-            if (event.pointerType === "touch") setHighlight(null);
-          }}
-          onClick={(event) => onOpen(id, event.currentTarget)}
-        >
-          <span className="elevation-marker" aria-hidden="true">
-            <span className="elevation-marker__active">
-              <Icon weight={id === "run" ? "fill" : "bold"} focusable="false" />
+      <ElevationScale highlight={highlight} />
+      {entries.map(({ id, title, icon: Icon }, index) => {
+        const [x, y] = point(nodes[id]);
+        return (
+          <button
+            key={id}
+            type="button"
+            className="elevation-entry"
+            style={{ left: `${x / 4}%`, top: `${y / 4.6}%`, "--entry-delay": `${90 + index * 75}ms` }}
+            data-action={id}
+            data-highlighted={highlight === id}
+            aria-haspopup="dialog"
+            onPointerDown={(event) => {
+              if (event.pointerType === "touch") setHighlight(id);
+            }}
+            onPointerUp={(event) => {
+              if (event.pointerType === "touch") setHighlight(null);
+            }}
+            onClick={(event) => onOpen(id, event.currentTarget)}
+          >
+            <span className="elevation-marker" aria-hidden="true" />
+            <span className="elevation-label">
+              <Icon className="entry-icon" weight={id === "run" ? "fill" : "regular"} focusable="false" aria-hidden="true" />
+              <span className="entry-title">{title}</span>
+              <svg className="entry-forward" aria-hidden="true" width="26" height="24" viewBox="0 0 26 24" fill="none"
+                stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 5.5 20.5 12 14 18.5" />
+                <path className="entry-stem" d="M20 12H3" />
+              </svg>
             </span>
-          </span>
-          <span className="elevation-label">{title}</span>
-        </button>
-      ))}
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import "./RunOrbitMark.css";
 
 const orbit = "M100.787 34.180 A48.5 36.4 -26 1 0 19.213 85.820 A48.5 36.4 -26 1 0 100.787 34.180 Z";
@@ -12,6 +12,7 @@ const tail = [
 ];
 
 export function RunOrbitMark({ page = "run" }) {
+  const id = useId();
   const tracer = useRef(null);
 
   useLayoutEffect(() => {
@@ -36,8 +37,16 @@ export function RunOrbitMark({ page = "run" }) {
   return (
     <svg className="run-orbit-mark" viewBox="0 0 120 120"
       fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2=".8" y2="1">
+          <stop stopColor="#638cc2" /><stop offset=".37" stopColor="#f2faff" />
+          <stop offset=".68" stopColor="#7baceb" stopOpacity=".4"/><stop offset="1" stopColor="#e9f4ff"/>
+        </linearGradient>
+      </defs>
       <g className="run-orbit-mark__track">
-        <path d={orbit} stroke="#aac9db" strokeWidth="2.1" strokeOpacity=".7" />
+        <path d={orbit} stroke={`url(#${id})`} strokeWidth="1.15" fill="#89caff0c" />
+        <path d={orbit} transform="translate(-6.6 -6.6) scale(1.11)" stroke="#baddff"
+          strokeOpacity=".44" strokeWidth=".42" pathLength="100" strokeDasharray="24 17 26 33" />
         <g className="run-orbit-mark__tracer" ref={tracer} stroke="#ebf7ff">
           {tail.map(({ length, width, opacity }) => (
             <path key={length} d={orbit} pathLength="100" strokeWidth={width} opacity={opacity}
@@ -49,7 +58,7 @@ export function RunOrbitMark({ page = "run" }) {
           </g>
         </g>
       </g>
-      <g className="run-orbit-mark__glyph" stroke="#f1f7fa" strokeWidth={page === "run" ? 3.65 : 2.8}>
+      <g className="run-orbit-mark__glyph" stroke="#f1f7fa" strokeWidth={page === "run" ? 2.35 : 2.2}>
         {page === "configure" ? (
           <>
             <path d="M40 46h21m9 0h10 M40 60h7m9 0h24 M40 74h21m9 0h10" />

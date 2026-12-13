@@ -1,5 +1,4 @@
-import { useId, useLayoutEffect, useRef } from "react";
-import { CalendarBlankIcon, CaretDownIcon } from "@phosphor-icons/react";
+import { useLayoutEffect, useRef } from "react";
 import "./PlanningWindow.css";
 
 const HOUR = 3_600_000;
@@ -12,7 +11,7 @@ function formatUTCDate(date) {
   return `${year}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
-function drawRuler(canvas, width, height, days) {
+function drawRuler(canvas, tracer, width, height, days) {
   if (width <= 2 * EDGE || height <= 16) return;
   const scale = window.devicePixelRatio || 1;
   canvas.width = Math.round(width * scale);
@@ -24,17 +23,49 @@ function drawRuler(canvas, width, height, days) {
   const left = EDGE;
   const right = width - EDGE;
   const baseline = height - 8;
-  const apex = 3;
+  const apex = 9;
   const divisions = days === 1 ? 24 : days * 4;
   const majorInterval = days === 1 ? 6 : 4;
   const ink = getComputedStyle(canvas);
-  pen.strokeStyle = ink.color;
-  pen.lineWidth = width > 600 ? 1.5 : 1.2;
   pen.beginPath();
   pen.moveTo(left, baseline);
   pen.quadraticCurveTo(width / 2, 2 * apex - baseline, right, baseline);
+  const gleam = pen.createLinearGradient(left, 0, right, 0);
+  gleam.addColorStop(0, "#83bcf7");
+  gleam.addColorStop(.52, "#f1faff");
+  gleam.addColorStop(1, "#90c1f3");
+  pen.strokeStyle = gleam;
+  pen.lineWidth = width > 600 ? 1.65 : 1.25;
+  pen.shadowColor = "#6ab3ff";
+  pen.shadowBlur = 7 * scale;
   pen.stroke();
-
+  pen.shadowBlur = 0;
+  const wash = pen.createLinearGradient(0, apex, 0, baseline);
+  wash.addColorStop(0, "rgba(110, 186, 255, .30)");
+  wash.addColorStop(.42, "rgba(61, 138, 241, .14)");
+  wash.addColorStop(1, "rgba(42, 97, 166, .014)");
+  pen.fillStyle = wash;
+  pen.fill();
+  // Project major dates from the illuminated arc down to the UTC scale.
+  pen.lineWidth = .75;
+  pen.strokeStyle = "#b4d7ff4a";
+  pen.setLineDash([2,4]);
+  for (let tick = majorInterval; tick < divisions; tick += majorInterval) {
+    const t = tick / divisions;
+    const x = left + (right-left)*t;
+    const y = baseline - 4*t*(1-t)*(baseline-apex);
+    pen.beginPath();
+    pen.moveTo(x, y); pen.lineTo(x, baseline); pen.stroke();
+    pen.beginPath();
+    pen.arc(x,y,2,0,Math.PI*2);
+    pen.fillStyle = "#d5ecff";
+    pen.fill();
+  }
+  pen.setLineDash([]);
+  pen.strokeStyle = ink.color;
+  if (tracer) {
+    tracer.style.offsetPath = `path("M${left} ${baseline} Q${width / 2} ${2 * apex - baseline} ${right} ${baseline}")`;
+  }
   pen.globalAlpha = .7;
   pen.lineWidth = .85;
   pen.beginPath();
@@ -71,11 +102,9 @@ function DateValue({ date, showArrow }) {
   );
 }
 
-export default function PlanningWindow({ days, startDate, onDateChange, onDaysChange }) {
-  const dateId = useId();
-  const daysId = useId();
-  const editable = Boolean(onDateChange && onDaysChange);
+export default function PlanningWindow({ days, startDate }) {
   const canvasRef = useRef(null);
+  const traceRef = useRef(null);
   const dayCount = Number(days);
   const totalHours = dayCount * 24;
   const [year, month, day] = startDate.split("-").map(Number);
@@ -92,50 +121,29 @@ export default function PlanningWindow({ days, startDate, onDateChange, onDaysCh
     const canvas = canvasRef.current;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
-      drawRuler(canvas, width, height, dayCount);
+      drawRuler(canvas, traceRef.current, width, height, dayCount);
     });
     observer.observe(canvas);
     return () => observer.disconnect();
   }, [dayCount]);
 
+  useLayoutEffect(() => {
+    if (!endDate || !CSS.supports("offset-path", 'path("M0 0 L1 1")')
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const sweep = traceRef.current.animate([
+      { offsetDistance: "0%", opacity: 0 },
+      { opacity: 1, offset: .1 },
+      { opacity: 1, offset: .9 },
+      { offsetDistance: "100%", opacity: 0 },
+    ], { duration: 5900, iterations: Infinity, easing: "linear" });
+    return () => sweep.cancel();
+  }, [startDate, endDate]);
+
   const range = endDate
     ? `${startDate} 00:00 至 ${endDate} 00:00 UTC`
     : startDate ? `从 ${startDate} 00:00 UTC 起` : "待选择开始日期";
   return (
-    <div className={editable ? "planning-window planning-window--editable" : "planning-window"}>
-      {editable ? (
-        <dl className="planning-window__summary planning-window__edit-fields">
-          <div>
-            <dt><label htmlFor={dateId}>开始日期</label></dt>
-            <dd>
-              <span className="planning-window__control planning-window__control--date">
-                <span className="planning-window__date-face" aria-hidden="true">
-                  {startDate ? startDate.split("-").slice(1).join(".") : "月.日"}
-                </span>
-                <input id={dateId} type="date" value={startDate} required min="2026-07-31" max="2026-08-06"
-                  onInput={(event) => onDateChange(event.currentTarget.value)} />
-                <CalendarBlankIcon aria-hidden="true" />
-              </span>
-              <small>{startDate ? `${year} 年 · ` : ""}00:00 UTC</small>
-            </dd>
-          </div>
-          <div>
-            <dt><label htmlFor={daysId}>规划时长</label></dt>
-            <dd>
-              <span className="planning-window__control">
-                <select id={daysId} value={days} onChange={(event) => onDaysChange(event.currentTarget.value)}>
-                  {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n} 天</option>)}
-                </select>
-                <CaretDownIcon aria-hidden="true" />
-              </span>
-            </dd>
-          </div>
-          <div className="planning-window__end">
-            <dt>结束时间（不含）</dt>
-            <dd><DateValue date={endDate} /></dd>
-          </div>
-        </dl>
-      ) : (
+    <div className="planning-window">
         <dl className="planning-window__summary">
           {[[startDate, "开始时间"], [endDate, "结束时间（不含）"]].map(([date, label], i) => (
             <div className="planning-window__date" key={label}>
@@ -148,9 +156,11 @@ export default function PlanningWindow({ days, startDate, onDateChange, onDaysCh
             <dd>{dayCount}<span> 天</span><small>{totalHours} 小时</small></dd>
           </div>
         </dl>
-      )}
       <figure className="planning-window__chart" role="img" aria-label={`规划时间范围：${range}，共 ${dayCount} 天`}>
-        <canvas className="planning-window__plot" ref={canvasRef} aria-hidden="true" />
+        <div className="planning-window__rail" aria-hidden="true">
+          <canvas className="planning-window__plot" ref={canvasRef} />
+          <span className="planning-window__trace" ref={traceRef} />
+        </div>
         <div className="planning-window__labels" style={{ marginInline: EDGE }} aria-hidden="true">
           {labelHours.map((hour) => {
             const date = dateAtHour(hour);
